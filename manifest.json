@@ -1,0 +1,53 @@
+{
+  "name": "随身记 · 校园事务清单",
+  "short_name": "随身记",
+  "description": "说一句就记下的校园任务清单，接上课表后还能提前提醒你上课、提醒你交作业。",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "portrait-primary",
+  "background_color": "#F5F5EF",
+  "theme_color": "#214F3C",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "categories": [
+    "productivity",
+    "education"
+  ],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "记一件事",
+      "short_name": "记一件事",
+      "url": "./?guest=1"
+    },
+    {
+      "name": "看课表",
+      "short_name": "课表",
+      "url": "./?guest=1&view=calendar"
+    }
+  ]
+}

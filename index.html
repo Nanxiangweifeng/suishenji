@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>随身记 · 任务清单 + 课表</title>
+<link rel="manifest" href="./manifest.json" />
+<meta name="theme-color" content="#214F3C" />
+<meta name="description" content="随身记：说一句就记下的校园任务清单，接上课表后还能提前提醒你上课、提醒你交作业。" />
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="随身记" />
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<div class="gate" id="gate">
+  <div class="gate-card">
+    <div class="logo big">随</div>
+    <h2>把校园安排放在同一处</h2>
+    <p class="gate-sub">说一句话就记下的事务清单，<br />加上一份知道你什么时候在上课的课表。</p>
+    <div class="gate-actions">
+      <button class="primary" id="btnLogin">登录</button>
+      <button class="ghost wide" id="btnRegister">注册</button>
+    </div>
+    <form class="gate-form" id="loginForm" hidden>
+      <label>账号<input id="loginUser" autocomplete="username" placeholder="你的账号" /></label>
+      <label>密码<input id="loginPass" type="password" autocomplete="current-password" placeholder="你的密码" /></label>
+      <button class="primary" type="submit" id="btnDoLogin">登录</button>
+      <p class="gate-note" style="text-align:left">任务会加密存到云端，换台设备登同一个账号就能看到同一份清单。</p>
+    </form>
+    <form class="gate-form" id="registerForm" hidden>
+      <label>昵称<input id="regNick" maxlength="12" placeholder="给自己起个名字，比如「小菲」" /></label>
+      <label>账号<input id="regUser" autocomplete="username" placeholder="3–20 位字母/数字/下划线" /></label>
+      <label>密码<input id="regPass" type="password" autocomplete="new-password" placeholder="至少 6 位" /></label>
+      <div class="gate-row">
+        <label>专业<input id="regMajor" maxlength="20" placeholder="如：计算机科学与技术" /></label>
+        <label>班级<input id="regClass" maxlength="10" placeholder="如：2 班" /></label>
+      </div>
+      <p class="gate-hint">填上专业和班级，同一班的同学上传过课表后，你就不用再传一遍了。</p>
+      <button class="primary" type="submit" id="btnDoRegister">注册并开始用</button>
+      <p class="gate-note" style="text-align:left">不需要邮箱。密码就是解开你数据的钥匙——<b>忘了密码，数据就找不回来了</b>。</p>
+    </form>
+    <div class="gate-divider"><span>或者</span></div>
+    <button class="guest-btn" id="btnGuest">不登录，先体验一下 <span aria-hidden="true">→</span></button>
+    <p class="gate-note">体验模式里可以翻课表、试冲突检测、看空档推荐，但不会保存数据。</p>
+    <p class="gate-install">想当成 App 用：iPhone 点「分享 → 添加到主屏幕」；安卓 / 电脑点浏览器菜单里的「安装应用」。</p>
+  </div>
+  <p class="gate-foot">随身记 · 校园事务清单 · 可运行原型</p>
+</div>
+
+<div class="app">
+  <div class="guest-bar" id="guestBar" hidden>
+    <span class="dot" aria-hidden="true"></span>
+    <strong>体验模式</strong>
+    <span class="guest-tip">示例数据 · 关闭页面即清空</span>
+    <button id="btnLeaveGuest">登录后保存</button>
+  </div>
+
+  <div class="offline-bar" id="offlineBar" hidden>当前离线：看到的是上次缓存的内容，改动不会保存</div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">随</div>
+      <div>
+        <h1>随身记</h1>
+        <p>任务清单 × 课表 · 可运行原型</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <button class="install-btn" id="btnNotify" hidden>开启到点提醒</button>
+      <span class="user-chip" id="userChip" hidden><b id="userName"></b><button id="btnLogout">退出</button></span>
+      <button class="install-btn" id="btnInstall" hidden>安装到桌面</button>
+      <span class="ios-tip" id="iosTip" hidden>点底部 <b>分享</b> → 添加到主屏幕</span>
+      <label class="setup">第 1 周周一 <input type="date" id="firstWeek" /></label>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" id="tabTasks" data-view="tasks" role="tab">任务清单<span id="taskCount"></span></button>
+    <button class="tab" id="tabCalendar" data-view="calendar" role="tab">课表</button>
+  </nav>
+
+  <!-- ================= 页面一：任务清单 ================= -->
+  <main class="page" id="viewTasks">
+    <section class="ai-card">
+      <div class="ai-head">
+        <span class="ai-badge">AI</span>
+        <h3>说一句，我帮你记下</h3>
+      </div>
+      <p class="ai-sub">说清「什么时候、在哪儿、干什么」；如果是在某节课上要交的东西，再带上「周三第3-4节人工智能导论课上」。</p>
+      <div class="ai-input-row">
+        <input id="aiText" type="text" placeholder="例：周三第3-4节在人工智能导论课上交数据结构作业" autocomplete="off" />
+        <button class="ai-go" id="aiGo">解析</button>
+      </div>
+      <div class="ai-examples" id="aiExamples"></div>
+      <div class="ai-result" id="aiResult" hidden></div>
+    </section>
+
+    <section class="list-panel">
+      <div class="panel-head">
+        <h3>我的任务</h3>
+        <span class="panel-sub" id="taskSummary"></span>
+      </div>
+      <ul class="tasks" id="taskList"></ul>
+    </section>
+
+    <section class="list-panel urgent-panel">
+      <div class="panel-head">
+        <h3>紧急任务</h3>
+        <span class="panel-sub" id="urgentSub"></span>
+      </div>
+      <ul class="tasks" id="urgentList"></ul>
+    </section>
+
+    <section class="reminder-panel">
+      <div class="panel-head">
+        <h3>明日任务</h3>
+        <span class="panel-sub" id="tomorrowSub"></span>
+      </div>
+      <ul class="reminders" id="reminderList"></ul>
+      <p class="note" id="tomorrowNote">明天要交、要做的事都在这里。过了零点自动换成新的一天。</p>
+    </section>
+  </main>
+
+  <!-- ================= 页面二：课表 ================= -->
+  <main class="page" id="viewCalendar" hidden>
+    <section class="calendar">
+      <div class="cal-head">
+        <button id="prevWeek" class="icon" aria-label="上一周">‹</button>
+        <div class="week-label">
+          <strong id="weekLabel">—</strong>
+          <span id="weekRange"></span>
+        </div>
+        <button id="nextWeek" class="icon" aria-label="下一周">›</button>
+        <span class="spacer"></span>
+        <button id="thisWeek" class="ghost">回到本周</button>
+        <button id="btnShareClass" class="ghost" hidden>共享给同班</button>
+        <button id="btnSyllabus" class="ghost">上传课表</button>
+        <span class="stat" id="weekStat"></span>
+      </div>
+      <div class="next-strip" id="nextStrip"></div>
+      <div class="empty-cal" id="emptyCal" hidden>
+        <div class="empty-cal-card">
+          <div class="empty-cal-icon" aria-hidden="true">课</div>
+          <h3>你的课表还是空的</h3>
+          <p>把课表截图或照片传上来，AI 会读出每门课是<strong>周几、第几节、哪几周</strong>，确认一下就进你的课表了。</p>
+          <button class="primary" id="btnSyllabusEmpty">上传课表照片</button>
+          <button class="ghost wide" id="btnSampleCourses">先载入一份示例课表看看</button>
+          <p class="empty-cal-note">照片只在你手机/电脑上处理，识别结果只写进你自己的账号。</p>
+        </div>
+      </div>
+      <div class="grid-wrap"><div class="grid" id="grid"></div></div>
+      <div class="legend">
+        <span><i class="sw solid"></i>课程</span>
+        <span><i class="sw link"></i>绑在这节课上的任务</span>
+        <span class="muted">点任意一节课，可以直接为它加一件事</span>
+      </div>
+    </section>
+    <p class="note cal-note">课表只显示「绑在某一节课上」的任务；其他任务留在任务清单里，两个页面互不干扰。</p>
+  </main>
+</div>
+
+<!-- 课表识别面板 -->
+<div class="sheet" id="syllabusSheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head">
+      <h3>上传课表照片</h3>
+      <button class="icon" id="btnCloseSyllabus" aria-label="关闭">×</button>
+    </div>
+    <input type="file" id="syllabusFile" accept="image/*" hidden />
+    <div class="sheet-body">
+      <button class="upload-drop" id="btnPickSyllabus">
+        <span class="upload-icon" aria-hidden="true">＋</span>
+        <span>选一张课表截图或照片</span>
+        <small>支持教务系统截图、手机拍的课表</small>
+      </button>
+      <img id="syllabusPreview" class="sheet-preview" hidden alt="课表预览" />
+      <p class="sheet-status" id="syllabusStatus" hidden></p>
+      <div class="sheet-rows" id="syllabusRows"></div>
+    </div>
+    <div class="sheet-actions">
+      <button class="ghost" id="btnAddRow">手动加一行</button>
+      <span class="spacer"></span>
+      <button class="primary" id="btnConfirmSyllabus" hidden>导入到我的课表</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="dlg" hidden>
+  <div class="modal-card">
+    <h3 id="dlgTitle"></h3>
+    <div class="modal-body" id="dlgBody"></div>
+    <div class="modal-foot" id="dlgFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden>
+  <span id="toastText"></span>
+  <button id="toastAction" hidden></button>
+</div>
+<div id="err" class="err" hidden></div>
+<script>
+  (function () {
+    function show(msg) {
+      var box = document.getElementById("err");
+      if (!box) return;
+      box.hidden = false;
+      box.textContent = "运行错误：" + msg;
+    }
+    window.addEventListener("error", function (e) {
+      if (e.target && e.target !== window && e.target.tagName) {
+        show("资源加载失败 " + (e.target.src || e.target.href || e.target.tagName));
+        return;
+      }
+      show((e.message || "未知错误") + " @" + (e.filename || "") + ":" + (e.lineno || ""));
+    }, true);
+    window.addEventListener("unhandledrejection", function (e) { show(String(e.reason)); });
+  })();
+</script>
+<script src="https://static.cloudbase.net/cloudbase-js-sdk/latest/cloudbase.full.js"></script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

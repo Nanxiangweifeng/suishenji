@@ -1,0 +1,103 @@
+/* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
+const CACHE = "kejian-shell-v18";
+const PRECACHE = [
+  "./",
+  "./index.html",
+  "./app.js",
+  "./cloud.js",
+  "./style.css",
+  "./lib/week.js",
+  "./lib/my-courses.js",
+  "./manifest.json",
+  "./icons/icon-192.png",
+  "./icons/icon-512.png",
+  "./icons/maskable-512.png",
+];
+
+const OFFLINE_HTML =
+  "<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+  "<title>随身记 · 离线</title>" +
+  "<body style='margin:0;display:grid;place-items:center;height:100vh;background:#F5F5EF;color:#214F3C;" +
+  "font:16px/1.7 -apple-system,PingFang SC,Microsoft YaHei,sans-serif;text-align:center'>" +
+  "<div><div style='font-size:44px;font-weight:700;letter-spacing:6px'>随身记</div>" +
+  "<p>现在是离线状态，页面没能从缓存里取回来。</p>" +
+  "<p style='color:#7d8a83;font-size:13px'>连上网后刷新一下就好。已经记下的事务在联网后会自动同步。</p></div></body>";
+
+/** 逐条预缓存：单条失败不影响其它资源 */
+self.addEventListener("install", (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(PRECACHE.map(async (url) => {
+      try {
+        const res = await fetch(new Request(url, { cache: "reload" }));
+        if (res && res.ok) await cache.put(url, res.clone());
+      } catch {
+        /* 某条取不到就跳过 */
+      }
+    }));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)));
+    await self.clients.claim();
+  })());
+});
+
+function save(req, res) {
+  if (res && res.ok && res.type === "basic") {
+    caches.open(CACHE).then((cache) => cache.put(req, res.clone())).catch(() => {});
+  }
+  return res;
+}
+
+/** 导航：先网络，失败就用缓存的首页兜底 */
+async function handleNavigate(req) {
+  try {
+    const res = await fetch(req);
+    if (res && res.ok) return save(req, res);
+    throw new Error("bad status " + (res && res.status));
+  } catch {
+    const cache = await caches.open(CACHE);
+    return (
+      (await cache.match("./index.html", { ignoreSearch: true })) ||
+      (await cache.match("./", { ignoreSearch: true })) ||
+      new Response(OFFLINE_HTML, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } })
+    );
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  const req = event.request;
+  if (req.method !== "GET") return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+
+  if (req.mode === "navigate") {
+    event.respondWith(handleNavigate(req));
+    return;
+  }
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const hit = await cache.match(req, { ignoreSearch: false });
+    const network = fetch(req).then((res) => save(req, res)).catch(() => hit);
+    return hit || network;
+  })());
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const client of list) {
+        if ("focus" in client) return client.focus();
+      }
+      return self.clients.openWindow("./");
+    }),
+  );
+});
