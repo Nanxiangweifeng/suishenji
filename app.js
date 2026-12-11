@@ -1,6 +1,6 @@
 import {
   WEEKDAY_LABELS, addDays, atTime, classesInWeek, describeWeeks, findConflicts, formatDate,
-  formatDuration, formatRelative, minutesOfDay, minutesToTime, nextClass, periodRange,
+  formatDuration, formatRelative, minutesOfDay, minutesToTime, nextClass, periodRange, startOfDay,
   weekClassReminders, weekOfDate, weekStartDate, weekdayOf,
 } from "./lib/week.js";
 import { COURSES as SAMPLE_COURSES, PERIODS, SEMESTER } from "./lib/my-courses.js";

@@ -1,5 +1,5 @@
 /* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
-const CACHE = "kejian-shell-v38";
+const CACHE = "kejian-shell-v39";
 const PRECACHE = [
   "./",
   "./index.html",
