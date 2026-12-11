@@ -402,7 +402,7 @@ async function rereadForBlock(blockInfo) {
     return;
   }
   state.pickWeeks = false;
-  renderCalendar();
+  renderGrid();
   showToast("正在重读「" + course.name + "」这一节的周次…");
   try {
     const weeks = await rereadWeeks({
@@ -413,7 +413,7 @@ async function rereadForBlock(blockInfo) {
     session.weeks = weeks;
     writeStore();
     pushAll();
-    renderCalendar();
+    renderGrid();
     showToast("周次已更新：" + describeWeeks(weeks));
   } catch (e) {
     showToast((e && e.message) || "重读失败，再试一次");
@@ -555,7 +555,7 @@ function applyCourseSettings() {
   gridSel.clear();
   $("courseForm").hidden = true;
   renderMiniGrid();
-  renderCalendar();
+  renderGrid();
   writeStore();
   pushAll();
   showToast("已把「" + name + "」写到 " + added + " 段课表上");
