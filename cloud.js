@@ -425,22 +425,68 @@ function detectColumnLines(canvas) {
   return lines;
 }
 
+/**
+ * 从检测到的竖线里推出真正的列边界。
+ * 干扰：时间列内部也有竖线（上午/下午标签），要按"周一到周日每列宽度接近"这个特征剔除。
+ */
+function normalizeColumns(lines, width) {
+  if (!lines.length) return null;
+  const gaps = [];
+  for (let i = 1; i < lines.length; i += 1) gaps.push(lines[i] - lines[i - 1]);
+  const big = gaps.filter((g) => g >= 150).sort((a, b) => a - b);
+  if (!big.length) return null;
+  // 取出现最多的那个宽度（四舍五入到 10 像素）
+  const tally = {};
+  for (const g of big) {
+    const k = Math.round(g / 10) * 10;
+    tally[k] = (tally[k] || 0) + 1;
+  }
+  let colW = 0;
+  let best = 0;
+  for (const k of Object.keys(tally)) {
+    if (tally[k] > best || (tally[k] === best && Number(k) > colW)) {
+      best = tally[k];
+      colW = Number(k);
+    }
+  }
+  if (!colW) return null;
+
+  // 从最右一条线往左按列宽走，得到周一..周日的左边界
+  const rightEdge = width;
+  const cols = [];
+  let x = lines[lines.length - 1];
+  while (x - colW > colW * 0.8 && cols.length < 8) {
+    cols.unshift({ left: x - colW, right: x });
+    x -= colW;
+  }
+  if (cols.length < 5) return null;
+  // 补上最右边那一列（周日）
+  const last = cols[cols.length - 1];
+  if (last && rightEdge - last.right > colW * 0.5) {
+    cols.push({ left: last.right, right: rightEdge });
+  }
+  const labelRight = Math.max(60, cols[0].left);
+  return { labelRight, cols, rightEdge };
+}
+
 /** 把「节次时间列 + 第 dayIndex 天」拼成一张图 */
-function buildDayCanvas(img, lines, dayIndex) {
-  const labelRight = lines[1];
-  const left = lines[dayIndex + 1];
-  const right = dayIndex + 2 < lines.length ? lines[dayIndex + 2] : img.naturalWidth;
-  const labelW = labelRight;
-  const dayW = Math.max(40, right - left);
+function buildDayCanvas(source, layout, dayIndex) {
+  const srcW = source.naturalWidth || source.width;
+  const srcH = source.naturalHeight || source.height;
+  const col = layout.cols[dayIndex];
+  if (!col) return null;
+
+  const labelW = layout.labelRight;
+  const dayW = Math.max(60, col.right - col.left);
 
   const canvas = document.createElement("canvas");
   canvas.width = labelW + dayW;
-  canvas.height = img.naturalHeight;
+  canvas.height = srcH;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, labelW, img.naturalHeight, 0, 0, labelW, img.naturalHeight);
-  ctx.drawImage(img, left, 0, dayW, img.naturalHeight, labelW, 0, dayW, img.naturalHeight);
+  ctx.drawImage(source, 0, 0, labelW, srcH, 0, 0, labelW, srcH);
+  ctx.drawImage(source, col.left, 0, dayW, srcH, labelW, 0, dayW, srcH);
   return canvas;
 }
 
@@ -518,7 +564,7 @@ async function askOneDay(dataUrl, dayIndex) {
   if (!resp.ok) {
     let msg = raw.slice(0, 200);
     try { msg = JSON.parse(raw).error.message || msg; } catch (e) {}
-    const err = new Error(friendlyAiError(msg, resp.status) + "（" + resp.status + " " + String(msg).slice(0, 90) + "）");
+    const err = new Error(friendlyAiError(msg, resp.status) + "（错误码 " + resp.status + "）");
     err.cause = raw;
     throw err;
   }
@@ -560,6 +606,11 @@ export async function recognizeTimetableImage(file, onProgress) {
     reader.onload = () => resolve(String(reader.result));
     reader.readAsDataURL(file);
   });
+  return recognizeTimetableFromUrl(rawUrl, onProgress);
+}
+
+/** 同上，但入口直接是 dataURL（便于本地测试） */
+export async function recognizeTimetableFromUrl(rawUrl, onProgress) {
   const img = await loadImageElement(rawUrl);
 
   // 原分辨率画到画布上（太大的话限到 3600 宽，保证字还清楚）
@@ -570,12 +621,13 @@ export async function recognizeTimetableImage(file, onProgress) {
   canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
 
   const lines = detectColumnLines(canvas);
-  const ok = lines.length >= 6 && lines.length <= 10 && lines[1] >= 60 && lines[1] < canvas.width * 0.35;
+  const layout = normalizeColumns(lines, canvas.width);
+  const ok = !!layout && layout.cols.length >= 6;
 
   if (!ok) {
     // 找不到表格线（可能是随手拍的照片）→ 退回整图识别
     if (onProgress) onProgress("这张图看不出表格线，按整张识别，结果可能不准…");
-    const small = await fileToDataUrl(file, 1600);
+    const small = rawUrl;
     const r = await recognizeWithKey(small, aiKey());
     return {
       mode: "single",
@@ -594,11 +646,12 @@ export async function recognizeTimetableImage(file, onProgress) {
     };
   }
 
-  const days = Math.min(7, lines.length - 2);
+  const days = Math.min(7, layout.cols.length);
   const all = [];
   for (let d = 0; d < days; d += 1) {
     if (onProgress) onProgress("正在读星期" + DAY_NAMES[d] + "（" + (d + 1) + "/" + days + "）…");
-    const dayCanvas = buildDayCanvas(canvas, lines, d);
+    const dayCanvas = buildDayCanvas(canvas, layout, d);
+    if (!dayCanvas) continue;
     const dataUrl = dayCanvas.toDataURL("image/jpeg", 0.92);
     try {
       const got = await askOneDay(dataUrl, d);
