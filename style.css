@@ -500,7 +500,14 @@ body.sheet-open { overflow: hidden; }
 .cf-actions .spacer { flex: 1; }
 
 /* 同一时段多门课：后来的叠在上面，最上面一门的右上角显示 ×N */
-.block.stacked { display: none; }
+/* 一格里的每门课各占一行 */
+.block .cl { cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.block .cl + .cl { border-top: 1px dashed rgba(0, 0, 0, .16); margin-top: 3px; padding-top: 3px; }
+.block.dense { padding: 5px 5px; }
+.block.dense .cl .name { font-size: 10.5px; }
+.block.dense .cl .meta { font-size: 9px; }
+.block.dense .cl .weeks { font-size: 8.5px; }
+.block.dense .cl + .cl { margin-top: 2px; padding-top: 2px; }
 .block .stack-badge {
   position: absolute; top: 4px; right: 4px; font-size: 10px; font-weight: 700;
   background: rgba(255, 255, 255, .82); color: #4a5b50; border-radius: 6px; padding: 0 4px;

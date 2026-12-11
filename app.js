@@ -358,45 +358,52 @@ function renderGrid() {
 
   const weekClasses = classesInWeek(state.courses, week, state.semester, PERIODS);
 
+  // 同一时段（星期相同、节次重叠）的课归成一组，画成一个块，块里按行列出每一门课
+  const groups = [];
   for (const c of weekClasses) {
-    const block = el("div", "block " + (colors[c.courseId] || "c0"));
-    block.style.gridColumn = String(c.weekday + 1);
-    block.style.gridRow = c.startPeriod + 1 + " / span " + (c.endPeriod - c.startPeriod + 1);
-
-    // 同一时段有多门课时：只保留一门来显示，右上角标 ×N（N 是"不同的课"的数量）
-    const inSlot = weekClasses.filter(
-      (o) => o.weekday === c.weekday && !(o.endPeriod < c.startPeriod || o.startPeriod > c.endPeriod),
+    let g = groups.find(
+      (grp) => grp.weekday === c.weekday && grp.items.some((o) => !(o.endPeriod < c.startPeriod || o.startPeriod > c.endPeriod)),
     );
-    const courseIds = [...new Set(inSlot.map((o) => o.courseId))];
-    const firstForSlot = inSlot[0];
-    if (courseIds.length > 1 && c !== firstForSlot) {
-      block.classList.add("stacked");
+    if (!g) {
+      g = { weekday: c.weekday, items: [] };
+      groups.push(g);
     }
-    if (courseIds.length > 1 && c === firstForSlot) {
-      const badge = el("span", "stack-badge", "×" + courseIds.length);
-      badge.title = "这个时段有 " + courseIds.length + " 门课（不同周次），可在「课表总结」里看全部";
-      block.appendChild(badge);
-    }
-    const linked = linkedTasksOf(c.courseId, c.weekday, c.startPeriod, week);
-    block.appendChild(el("div", "name", c.courseName));
-    block.appendChild(el("div", "meta", c.location || "教室待补"));
-    if (linked.length === 0) {
-      block.appendChild(el("div", "weeks", describeWeeks(c.session.weeks)));
-    }
+    if (!g.items.some((o) => o.courseId === c.courseId && o.startPeriod === c.startPeriod)) g.items.push(c);
+  }
 
-    for (const t of linked) {
-      const chip = el("div", "linked-chip", t.title);
-      chip.title = t.title + "（在这节课上交）";
-      block.appendChild(chip);
-    }
+  for (const g of groups) {
+    const startP = Math.min(...g.items.map((o) => o.startPeriod));
+    const endP = Math.max(...g.items.map((o) => o.endPeriod));
+    const head = g.items[0];
 
-    block.addEventListener("click", () => {
-      if (state.pickWeeks) {
-        rereadForBlock(c);
-        return;
+    const block = el("div", "block " + (colors[head.courseId] || "c0") + (g.items.length > 2 ? " dense" : ""));
+    block.style.gridColumn = String(g.weekday + 1);
+    block.style.gridRow = startP + 1 + " / span " + (endP - startP + 1);
+
+    for (const c of g.items) {
+      const line = el("div", "cl");
+      const linked = linkedTasksOf(c.courseId, c.weekday, c.startPeriod, week);
+      line.appendChild(el("div", "name", c.courseName));
+      line.appendChild(el("div", "meta", c.location || "教室待补"));
+      if (linked.length === 0) {
+        line.appendChild(el("div", "weeks", describeWeeks(c.session.weeks)));
       }
-      startAddForClass(c);
-    });
+      for (const t of linked) {
+        const chip = el("div", "linked-chip", t.title);
+        chip.title = t.title + "（在这节课上交）";
+        line.appendChild(chip);
+      }
+      line.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (state.pickWeeks) {
+          rereadForBlock(c);
+          return;
+        }
+        startAddForClass(c);
+      });
+      block.appendChild(line);
+    }
+
     grid.appendChild(block);
   }
 
