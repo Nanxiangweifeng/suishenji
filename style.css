@@ -506,3 +506,6 @@ body.sheet-open { overflow: hidden; }
   background: rgba(255, 255, 255, .82); color: #4a5b50; border-radius: 6px; padding: 0 4px;
   line-height: 1.5;
 }
+
+.sheet-actions .ghost.danger { color: #b4442e; border-color: #eccdc4; }
+.sheet-actions .ghost.danger:hover { background: #fdf1ee; }

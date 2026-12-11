@@ -1691,6 +1691,36 @@ setInterval(() => { if (state.view === "calendar") renderNextStrip(); }, 30000);
 $("btnGridSummary") && $("btnGridSummary").addEventListener("click", openGridSheet);
 $("btnCloseGrid") && $("btnCloseGrid").addEventListener("click", closeGridSheet);
 $("btnClearSel") && $("btnClearSel").addEventListener("click", () => { gridSel.clear(); renderMiniGrid(); });
+$("btnClearAll") &&
+  $("btnClearAll").addEventListener("click", () => {
+    if (!state.courses.length) {
+      showToast("课表本来就是空的");
+      return;
+    }
+    showDialog(
+      "清空整张课表？",
+      "<p>课表里的 " + state.courses.length + " 门课都会被删掉，<strong>任务清单不受影响</strong>。</p><p>清空后可以重新上传课表，或者用「课程设置」手动画格子。</p>",
+      [
+        { label: "取消", close: true },
+        {
+          label: "确认清空",
+          primary: true,
+          close: true,
+          onClick: () => {
+            state.courses = [];
+            gridSel.clear();
+            renderMiniGrid();
+            renderGrid();
+            renderNextStrip();
+            renderShareButton();
+            writeStore();
+            pushAll();
+            showToast("课表已清空，可以重新上传或手动设置");
+          },
+        },
+      ],
+    );
+  });
 $("gridSheet") && $("gridSheet").addEventListener("click", (e) => { if (e.target === $("gridSheet")) closeGridSheet(); });
 $("btnCourseSettings") &&
   $("btnCourseSettings").addEventListener("click", () => {
