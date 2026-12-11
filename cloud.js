@@ -692,6 +692,193 @@ export async function recognizeTimetableFromUrl(rawUrl, onProgress) {
   return { mode: "tiled", courses: merged };
 }
 
+/* ------------------------------------------------------------ 行线/格子裁切（重读周次用） */
+
+/** 找横线（每一节的分界） */
+function detectRowLines(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const step = Math.max(1, Math.floor(width / 500));
+  const need = Math.floor((width / step) * 0.9);
+  const hits = [];
+  for (let y = 0; y < height; y += 1) {
+    let dark = 0;
+    for (let x = 0; x < width; x += step) {
+      const i = (y * width + x) * 4;
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (lum < 200) dark += 1;
+    }
+    if (dark >= need) hits.push(y);
+  }
+  const lines = [];
+  for (const y of hits) {
+    if (lines.length && y - lines[lines.length - 1] <= 4) continue;
+    lines.push(y);
+  }
+  return lines;
+}
+
+/** 从横线推每节高度：在 10..14 节里挑拟合最好的 */
+function normalizeRows(lines) {
+  if (!lines || lines.length < 3) return null;
+  let best = null;
+  const maxTries = Math.min(3, lines.length - 2);
+  for (let ti = 0; ti <= maxTries; ti += 1) {
+    const top = lines[ti];
+    const bottom = lines[lines.length - 1];
+    if (bottom - top < 300) continue;
+    for (let n = 10; n <= 14; n += 1) {
+      const h = (bottom - top) / n;
+      let err = 0;
+      let used = 0;
+      for (let i = ti; i < lines.length; i += 1) {
+        const k = (lines[i] - top) / h;
+        err += Math.min(Math.abs(k - Math.round(k)), 0.5);
+        used += 1;
+      }
+      const score = err / Math.max(1, used);
+      if (!best || score < best.score) best = { n, h, score, top, bottom };
+    }
+  }
+  if (!best || best.score > 0.12) return null;
+  return { top: best.top, bottom: best.bottom, rowH: best.h, periods: best.n };
+}
+
+/** 裁出「节次时间列 + 某天某一节」 */
+function cropCell(source, layout, rows, weekday, startPeriod, endPeriod) {
+  const srcW = source.naturalWidth || source.width;
+  const srcH = source.naturalHeight || source.height;
+  const col = layout.cols[Math.max(0, Math.min(6, weekday - 1))];
+  if (!col) return null;
+  const labelW = layout.labelRight;
+  const pad = Math.max(2, Math.round(rows.rowH * 0.06));
+  const top = Math.max(0, Math.round(rows.top + (startPeriod - 1) * rows.rowH - pad));
+  const bottom = Math.min(srcH, Math.round(rows.top + endPeriod * rows.rowH + pad));
+  const cellH = Math.max(24, bottom - top);
+  const dayLeft = Math.max(labelW, Math.round(col.left));
+  const dayW = Math.max(40, Math.min(srcW - dayLeft, Math.round(col.right - dayLeft + (col.right - col.left) * 0.1)));
+
+  const scale = 1.8;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round((labelW + dayW) * scale);
+  canvas.height = Math.round(cellH * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(source, 0, top, labelW, cellH, 0, 0, Math.round(labelW * scale), Math.round(cellH * scale));
+  ctx.drawImage(source, dayLeft, top, dayW, cellH, Math.round(labelW * scale), 0, Math.round(dayW * scale), Math.round(cellH * scale));
+  return canvas;
+}
+
+/* ------------------------------------------------------------ 周次单独重读 */
+
+/**
+ * 导入后如果某门课的周次看着不对，可以只重读这一格。
+ * 原图会留在本机（localStorage），不需要重新上传。
+ */
+const IMG_KEY = "syllabusImage";
+let memoImage = null;
+
+export function rememberSyllabusImage(dataUrl) {
+  memoImage = dataUrl;
+  try {
+    localStorage.setItem(IMG_KEY, dataUrl);
+  } catch (e) {
+    /* 存不下就算了，本次会话内还能用 */
+  }
+}
+
+export function hasSyllabusImage() {
+  if (memoImage) return true;
+  try {
+    return !!localStorage.getItem(IMG_KEY);
+  } catch (e) {
+    return false;
+  }
+}
+
+function currentSyllabusImage() {
+  if (memoImage) return memoImage;
+  try {
+    return localStorage.getItem(IMG_KEY);
+  } catch (e) {
+    return null;
+  }
+}
+
+const WEEKS_PROMPT = [
+  "这张图里，左边是节次时间列，右边是一段课表格子。",
+  "请只读出格子中课程的上课周次，不要读别的。",
+  '只输出 JSON：{"weeks":[周次数字数组]}',
+  "要求：",
+  "1. 形如「1-15周」要展开成 [1,2,...,15]；「7,8,11,12」如实列出。",
+  "2. 「(单)」只保留奇数周；「(双)」只保留偶数周。",
+  "3. 一格里有几门课就把它们的周次全列出来（合并去重）。",
+  "4. 完全看不清就输出空数组，绝对不许猜。",
+].join("\n");
+
+/**
+ * 重读某一节课的周次
+ * @param {{weekday:number,startPeriod:number,endPeriod:number}} session
+ */
+export async function rereadWeeks(session) {
+  const dataUrl = currentSyllabusImage();
+  if (!dataUrl) throw new Error("原图已经不在了，请重新「上传课表」一次");
+
+  const img = await loadImageElement(dataUrl);
+  const scale = Math.min(1, 3600 / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  const layout = normalizeColumns(detectColumnLines(canvas), canvas.width);
+  const rows = normalizeRows(detectRowLines(canvas));
+  if (!layout || !rows) throw new Error("这张图定位不到表格，没法重读");
+
+  const cellCanvas = cropCell(canvas, layout, rows, Number(session.weekday) || 1, Math.max(1, session.startPeriod), Math.max(session.startPeriod, session.endPeriod));
+  if (!cellCanvas) throw new Error("定位不到这一格");
+  const cellUrl = cellCanvas.toDataURL("image/jpeg", 0.95);
+
+  const resp = await fetch("https://api.deepseek.com/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + aiKey() },
+    body: JSON.stringify({
+      model: "deepseek-flash",
+      thinking: { type: "disabled" },
+      messages: [
+        { role: "system", content: WEEKS_PROMPT },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "只输出 JSON。" },
+            { type: "image_url", image_url: { url: cellUrl } },
+          ],
+        },
+      ],
+    }),
+  });
+  const raw = await resp.text();
+  if (!resp.ok) {
+    let msg = raw.slice(0, 200);
+    try { msg = JSON.parse(raw).error.message || msg; } catch (e) {}
+    throw new Error(friendlyAiError(msg, resp.status));
+  }
+  const data = JSON.parse(raw);
+  const content = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+  const a = content.indexOf("{");
+  const b = content.lastIndexOf("}");
+  if (a < 0 || b <= a) throw new Error("这次没读出周次，再点一次试试");
+  let parsed = null;
+  try { parsed = JSON.parse(content.slice(a, b + 1)); } catch (e) { throw new Error("这次没读出周次，再点一次试试"); }
+  const weeks = tidyWeeks(parsed.weeks);
+  if (!weeks.length) throw new Error("这一格没读出周次，换一张更清楚的图试试");
+  return weeks;
+}
+
 /* ------------------------------------------------------------ 本机 OCR 兜底 */
 
 let ocrLoading = null;

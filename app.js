@@ -4,7 +4,17 @@ import {
   weekClassReminders, weekOfDate, weekStartDate, weekdayOf,
 } from "./lib/week.js";
 import { COURSES as SAMPLE_COURSES, PERIODS, SEMESTER } from "./lib/my-courses.js";
-import { account, classroom, recognizeWithKey, recognizeTimetableImage, fileToDataUrl, aiKey } from "./cloud.js";
+import {
+  account,
+  classroom,
+  recognizeWithKey,
+  recognizeTimetableImage,
+  fileToDataUrl,
+  aiKey,
+  rememberSyllabusImage,
+  hasSyllabusImage,
+  rereadWeeks,
+} from "./cloud.js";
 
 /* ================================================================== 状态 */
 
@@ -363,13 +373,57 @@ function renderGrid() {
       block.appendChild(chip);
     }
 
-    block.addEventListener("click", () => startAddForClass(c));
+    block.addEventListener("click", () => {
+      if (state.pickWeeks) {
+        rereadForBlock(c);
+        return;
+      }
+      startAddForClass(c);
+    });
     grid.appendChild(block);
   }
 
   const classes = classesInWeek(state.courses, week, state.semester, PERIODS);
   const total = classes.reduce((s, c) => s + (c.endMinutes - c.startMinutes), 0);
   $("weekStat").textContent = "本周 " + classes.length + " 节课 · 共 " + formatDuration(total);
+}
+
+/** 重读某一节的周次（只更新这一节的周次，不动其它） */
+async function rereadForBlock(blockInfo) {
+  const course = state.courses.find((x) => x.id === blockInfo.courseId);
+  if (!course) return;
+  const session =
+    course.sessions.find(
+      (s) => s.weekday === blockInfo.weekday && s.startPeriod === blockInfo.startPeriod && s.endPeriod === blockInfo.endPeriod,
+    ) ||
+    course.sessions.find((s) => s.weekday === blockInfo.weekday && blockInfo.startPeriod >= s.startPeriod && blockInfo.startPeriod <= s.endPeriod);
+  if (!session) {
+    showToast("定位不到这一节，先别重读了");
+    return;
+  }
+  state.pickWeeks = false;
+  renderCalendar();
+  showToast("正在重读「" + course.name + "」这一节的周次…");
+  try {
+    const weeks = await rereadWeeks({
+      weekday: session.weekday,
+      startPeriod: session.startPeriod,
+      endPeriod: session.endPeriod,
+    });
+    session.weeks = weeks;
+    writeStore();
+    pushAll();
+    renderCalendar();
+    showToast("周次已更新：" + describeWeeks(weeks));
+  } catch (e) {
+    showToast((e && e.message) || "重读失败，再试一次");
+  }
+}
+
+function renderRereadButton() {
+  const btn = $("btnRereadWeeks");
+  if (!btn) return;
+  btn.hidden = !hasSyllabusImage();
 }
 
 function renderTaskList() {
@@ -527,6 +581,7 @@ function renderAll() {
   renderTomorrow();
   renderUrgent();
   renderShareButton();
+  renderRereadButton();
 }
 
 /* ================================================================== AI 输入框 */
@@ -692,6 +747,9 @@ function confirmAdd() {
 
 /** 点课表里的课：把那节课的信息填进 AI 输入框，接着说自己要交什么就行 */
 function startAddForClass(courseBlock) {
+  state.pickWeeks = false;
+  const rb = $("btnRereadWeeks");
+  if (rb) { rb.textContent = "重读周次"; rb.classList.remove("primary"); }
   const text = "在" + "周" + weekdayShort[courseBlock.weekday - 1] + "第" + courseBlock.startPeriod + "-" + courseBlock.endPeriod + "节" + courseBlock.courseName + "课上";
   setView("tasks");
   $("aiText").value = text;
@@ -888,6 +946,11 @@ async function handleSyllabusFile(file) {
       const result = await recognizeTimetableImage(file, (msg) => {
         status.textContent = msg;
       });
+      // 记住原图，之后可以单节课重读周次
+      try {
+        rememberSyllabusImage(await fileToDataUrl(file, 2600));
+        renderRereadButton();
+      } catch (e) { /* 记不住就算了 */ }
       if (result.mode === "single") {
         status.className = "sheet-status warn";
         status.textContent = "这张图看不出表格线（可能是拍的），只能整张识别，结果可能不准，请仔细核对。";
@@ -1449,6 +1512,22 @@ if (params.get("guest") === "1") {
   renderAll();
 }
 setInterval(() => { if (state.view === "calendar") renderNextStrip(); }, 30000);
+
+/* 重读周次：点一下进入"选课"模式，再点某节课就只重读那一节的周次 */
+$("btnRereadWeeks") &&
+  $("btnRereadWeeks").addEventListener("click", () => {
+    if (!hasSyllabusImage()) {
+      showToast("原图不在了，先「上传课表」一次");
+      return;
+    }
+    state.pickWeeks = !state.pickWeeks;
+    $("btnRereadWeeks").textContent = state.pickWeeks ? "取消重读" : "重读周次";
+    $("btnRereadWeeks").classList.toggle("primary", state.pickWeeks);
+    if (state.pickWeeks) {
+      setView("calendar");
+      showToast("点一门课，只重读它的周次");
+    }
+  });
 
 /* ================================================================== PWA */
 
