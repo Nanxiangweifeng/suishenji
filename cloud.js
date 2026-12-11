@@ -11,22 +11,78 @@
  * 数据库里存的是密文，别人把库拖走也读不懂内容。密码丢了数据就找不回来（文档里要写清）。
  */
 
-const ENV_ID = "kejian-d1g7ctypj5faae5f2";
-const ACCESS_KEY = "eyJhbGciOiJSUzI1NiIsImtpZCI6IjA0YzM1MDZmLTRhYzktNGI1My1hZjQ5LTgzZDE5ZjEzZmQxNiJ9.eyJpc3MiOiJodHRwczovL2tlamlhbi1kMWc3Y3R5cGo1ZmFhZTVmMi5hcC1zaGFuZ2hhaS50Y2ItYXBpLnRlbmNlbnRjbG91ZGFwaS5jb20iLCJzdWIiOiJhbm9uIiwiYXVkIjoia2VqaWFuLWQxZzdjdHlwajVmYWFlNWYyIiwiZXhwIjo0MTAwNDEyNjE3LCJpYXQiOjE3OTY3Mjk0MTcsIm5vbmNlIjoiOThmUVF3Sm5RRWl3WEJ5TjhNMVBKUSIsImF0X2hhc2giOiI5OGZRUXdKblFFaXdYQnlOOE0xUEpRIiwibmFtZSI6IkFub255bW91cyIsInNjb3BlIjoiYW5vbnltb3VzIiwicHJvamVjdF9pZCI6Imtlamlhbi1kMWc3Y3R5cGo1ZmFhZTVmMiIsIm1ldGEiOnsicGxhdGZvcm0iOiJQdWJsaXNoYWJsZUtleSJ9LCJyb2xlIjoiYW5vbiIsImlzX2Fub255bW91cyI6dHJ1ZSwiYXBwX21ldGFkYXRhIjp7InByb3ZpZGVyIjoiYW5vbnltb3VzIiwicHJvdmlkZXJzIjpbImFub255bW91cyJdfSwidXNlcl9tZXRhZGF0YSI6eyJuYW1lIjoiQW5vbnltb3VzIn0sInVzZXJfdHlwZSI6IiIsImNsaWVudF90eXBlIjoiY2xpZW50X3VzZXIiLCJpc19zeXN0ZW1fYWRtaW4iOmZhbHNlfQ.enstEZARmcx6WvSa1O6AYwxo7gbEM4NyWrvuTsuhgLRgpHaNr3_PGUx6fgjMbg6q4Y-Q3sBvsDrohdGg5ObhUdWS7-zWZr2h5Zwlnc_YUO_a6Zp94z1Z4O7mg9p1DEelOgzg_Epq5nc_Ti4qf_rpnpTBdMZQz7WOxizn6dwCn3vTVQAM05HGL2-seSeqgTicGYP5-f1SzhYZhOOOdf5aI-korpD2iHpoQO7QsS5PB8AkM3uhLKcfWSsq4E8yDxnrhQnr_1U6HME1RvTX70ZPk0fE2wpoNOSQYPmATY07-OtKvXb1NwDISMDafkIohuGd315fsdVpy0vQI5j0_wWhYA";
-
-const COLLECTION = "accounts";
+/**
+ * 存储：GitHub 数据仓库（只有密文，谁拿到也读不懂内容）
+ * 每个账号一个 JSON 文件，路径用账号名的哈希，避免中文文件名。
+ */
+const GH_OWNER = "Nanxiangweifeng";
+const GH_REPO = "suishenji-data";
+const GH_BRANCH = "main";
+const GH_TOKEN = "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";
 const ITERATIONS = 120000;
 
-let app = null;
-let db = null;
+const GH_CONTENTS = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO + "/contents";
 
-function ensure() {
-  if (app) return true;
-  if (typeof cloudbase === "undefined") return false;
-  app = cloudbase.init({ env: ENV_ID, accessKey: ACCESS_KEY });
-  db = app.database();
-  return true;
+function ghHeaders() {
+  return {
+    authorization: "Bearer " + GH_TOKEN,
+    accept: "application/vnd.github+json",
+    "content-type": "application/json",
+  };
 }
+
+function b64EncodeUnicode(str) {
+  return btoa(unescape(encodeURIComponent(str)));
+}
+
+function b64DecodeUnicode(b64) {
+  return decodeURIComponent(escape(atob(b64)));
+}
+
+/** 读一个 JSON；不存在返回 null */
+async function ghGet(path) {
+  let resp;
+  try {
+    resp = await fetch(GH_CONTENTS + "/" + path + "?ref=" + GH_BRANCH, { headers: ghHeaders(), cache: "no-store" });
+  } catch (e) {
+    throw new Error("连不上存储服务，检查一下网络");
+  }
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error("读取失败（" + resp.status + "），稍后再试");
+  const data = await resp.json();
+  let json = null;
+  try {
+    json = JSON.parse(b64DecodeUnicode((data.content || "").replace(/\s/g, "")));
+  } catch (e) {
+    json = null;
+  }
+  return { json, sha: data.sha };
+}
+
+/** 写/更新一个 JSON，返回新的 sha */
+async function ghPut(path, obj, sha, message) {
+  const body = {
+    message: message || ("更新 " + path),
+    content: b64EncodeUnicode(JSON.stringify(obj, null, 2)),
+    branch: GH_BRANCH,
+  };
+  if (sha) body.sha = sha;
+  const resp = await fetch(GH_CONTENTS + "/" + path, {
+    method: "PUT",
+    headers: ghHeaders(),
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    const t = await resp.text();
+    let msg = "";
+    try { msg = JSON.parse(t).message || ""; } catch (e) {}
+    throw new Error("保存失败（" + resp.status + (msg ? "：" + msg : "") + "）");
+  }
+  const data = await resp.json();
+  return (data.content && data.content.sha) || "";
+}
+
+
 
 /* ------------------------------------------------------------ 加密工具 */
 
@@ -80,54 +136,55 @@ async function sha256Hex(text) {
 
 /* ------------------------------------------------------------ 账号 */
 
-async function findByUsername(username) {
-  if (!ensure()) throw new Error("云服务未加载，请刷新页面重试");
-  const res = await db.collection(COLLECTION).where({ username }).limit(1).get();
-  return (res.data || [])[0] || null;
-}
+const acctPath = async (username) => "accounts/" + (await sha256Hex(String(username || "").trim().toLowerCase())) + ".json";
 
 export const account = {
   available() {
-    return typeof cloudbase !== "undefined" && typeof crypto !== "undefined" && !!crypto.subtle;
+    return typeof fetch === "function" && typeof crypto !== "undefined" && !!crypto.subtle;
   },
 
-  /** 注册：昵称 / 账号 / 密码 */
+  /** 注册：昵称 / 账号 / 密码（专业、班级可空） */
   async register({ username, nick, password, major, klass }) {
-    if (!ensure()) throw new Error("云服务未加载，请刷新页面重试");
-    const exist = await findByUsername(username);
-    if (exist) throw new Error("这个账号已经被注册了，换一个");
+    const name = String(username || "").trim();
+    if (!name) throw new Error("账号不能为空");
+
+    const path = await acctPath(name);
+    const exist = await ghGet(path);
+    if (exist && exist.json) throw new Error("这个账号已经被注册了，换一个");
 
     const salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveKey(password, salt);
     const { iv, ct } = await encryptJson(key, { tasks: [] });
 
-    const res = await db.collection(COLLECTION).add({
-      username,
-      nick,
+    const rec = {
+      username: name,
+      nick: nick || name,
       major: major || "",
       klass: klass || "",
       salt,
       iv,
       ct,
-      pwd: await sha256Hex(password + ":" + salt), // 仅用于"同名账号是否同一密码"的辅助校验，可缺省
+      pwd: await sha256Hex(password + ":" + salt),
       createdAt: Date.now(),
       updatedAt: Date.now(),
-    });
-
-    return { username, nick, major: major || "", klass: klass || "", docId: res.id, key, salt };
+    };
+    await ghPut(path, rec, exist && exist.sha, "注册：" + name);
+    return { username: name, nick: rec.nick, major: rec.major, klass: rec.klass, docId: path, key, salt };
   },
 
-  /** 登录：账号 / 密码 → 解密出任务 */
+  /** 登录：账号 / 密码 → 解密出任务和课表 */
   async login({ username, password }) {
-    if (!ensure()) throw new Error("云服务未加载，请刷新页面重试");
-    const doc = await findByUsername(username);
+    const name = String(username || "").trim();
+    const path = await acctPath(name);
+    const got = await ghGet(path);
+    const doc = got && got.json;
     if (!doc) throw new Error("账号不存在");
 
     const key = await deriveKey(password, doc.salt);
     let payload;
     try {
       payload = await decryptJson(key, doc.iv, doc.ct);
-    } catch {
+    } catch (e) {
       throw new Error("账号或密码不正确");
     }
     return {
@@ -135,7 +192,7 @@ export const account = {
       nick: doc.nick || doc.username,
       major: doc.major || "",
       klass: doc.klass || "",
-      docId: doc._id,
+      docId: path,
       key,
       salt: doc.salt,
       tasks: payload.tasks || [],
@@ -143,25 +200,31 @@ export const account = {
     };
   },
 
-  /** 补填/修改 专业和班级（明文元数据，不影响加密内容） */
+  /** 补填/修改 专业和班级 */
   async setClass(docId, major, klass) {
-    if (!ensure() || !docId) return;
-    await db.collection(COLLECTION).doc(docId).update({
-      major: String(major || "").trim(),
-      klass: String(klass || "").trim(),
-      updatedAt: Date.now(),
-    });
+    const got = await ghGet(docId);
+    if (!got || !got.json) return;
+    const rec = got.json;
+    rec.major = String(major || "").trim();
+    rec.klass = String(klass || "").trim();
+    rec.updatedAt = Date.now();
+    await ghPut(docId, rec, got.sha, "更新专业班级：" + rec.username);
   },
 
-  /** 把当前这份数据（任务 + 课表）加密后写回云端 */
+  /** 把当前这份数据（任务 + 课表）加密后写回 */
   async save(ctx, payload) {
-    if (!ensure() || !ctx) return;
+    if (!ctx || !ctx.docId) return;
+    const got = await ghGet(ctx.docId);
+    if (!got || !got.json) throw new Error("账号数据不见了，重新登录试试");
+    const rec = got.json;
     const body = { tasks: payload.tasks || [], courses: payload.courses || [] };
     const { iv, ct } = await encryptJson(ctx.key, body);
-    await db.collection(COLLECTION).doc(ctx.docId).update({ iv, ct, updatedAt: Date.now() });
+    rec.iv = iv;
+    rec.ct = ct;
+    rec.updatedAt = Date.now();
+    await ghPut(ctx.docId, rec, got.sha, "同步数据");
   },
 };
-
 /* ------------------------------------------------------------ 课表照片识别 */
 
 const VISION_MODELS = ["hy4-flash", "hy-vision-2.0-instruct", "glm-5.3-flash", "hunyuan-t1-vision-20250916"];
@@ -219,94 +282,105 @@ export function fileToDataUrl(file, maxSide) {
 
 /* ------------------------------------------------------------ 班级共享课表 */
 
-const CLASS_COL = "classes";
-
 function classKey(major, klass) {
   return String(major || "").trim() + "|" + String(klass || "").trim();
+}
+
+const clsPath = async (key) => "classes/" + (await sha256Hex(key)) + ".json";
+
+function shapeClass(c, extra) {
+  return {
+    docId: c.__path,
+    count: Number(c.count) || 1,
+    isFirst: !!(extra && extra.isFirst),
+    courses: Array.isArray(c.courses) ? c.courses : [],
+    electives: Array.isArray(c.electives) ? c.electives : [],
+    ready: !!c.ready,
+  };
 }
 
 export const classroom = {
   key: classKey,
 
   async find(major, klass) {
-    if (!ensure()) return null;
     const key = classKey(major, klass);
     if (key === "|") return null;
-    const res = await db.collection(CLASS_COL).where({ key }).limit(1).get();
-    return (res.data || [])[0] || null;
+    const path = await clsPath(key);
+    const got = await ghGet(path);
+    if (!got || !got.json) return null;
+    const c = { ...got.json, __path: path };
+    return shapeClass(c, { isFirst: false });
   },
 
   /** 加入一个班：返回序号、共享课表和"是不是第一个" */
   async join(major, klass) {
-    if (!ensure()) return null;
     const key = classKey(major, klass);
     if (key === "|") return null;
+    const path = await clsPath(key);
+    const got = await ghGet(path);
 
-    const doc = await this.find(major, klass);
-    if (!doc) {
-      const res = await db.collection(CLASS_COL).add({
+    if (!got || !got.json) {
+      const rec = {
         key,
-        major: String(major).trim(),
-        klass: String(klass).trim(),
+        major: String(major || "").trim(),
+        klass: String(klass || "").trim(),
         count: 1,
         courses: [],
         electives: [],
         ready: false,
         createdAt: Date.now(),
         updatedAt: Date.now(),
-      });
-      return { docId: res.id, count: 1, isFirst: true, courses: [], electives: [], ready: false };
+      };
+      await ghPut(path, rec, null, "新建班级：" + key);
+      return shapeClass({ ...rec, __path: path }, { isFirst: true });
     }
 
-    const nextCount = (Number(doc.count) || 0) + 1;
-    await db.collection(CLASS_COL).doc(doc._id).update({ count: nextCount, updatedAt: Date.now() });
-    return {
-      docId: doc._id,
-      count: nextCount,
-      isFirst: false,
-      courses: Array.isArray(doc.courses) ? doc.courses : [],
-      electives: Array.isArray(doc.electives) ? doc.electives : [],
-      ready: !!doc.ready,
-    };
+    const rec = got.json;
+    rec.count = (Number(rec.count) || 0) + 1;
+    rec.updatedAt = Date.now();
+    await ghPut(path, rec, got.sha, "加入班级：" + key);
+    return shapeClass({ ...rec, __path: path }, { isFirst: false });
   },
 
-  /** 还没有班级文档时先建一个（老账号补共享用） */
+  /** 还没有班级记录时先建一个（老账号补共享用） */
   async ensureDoc(major, klass) {
-    if (!ensure()) return null;
-    const doc = await this.find(major, klass);
-    if (doc) return { docId: doc._id, count: Number(doc.count) || 1 };
-    const res = await db.collection(CLASS_COL).add({
-      key: classKey(major, klass),
-      major: String(major).trim(),
-      klass: String(klass).trim(),
+    const key = classKey(major, klass);
+    if (key === "|") return null;
+    const path = await clsPath(key);
+    const got = await ghGet(path);
+    if (got && got.json) return { docId: path, count: Number(got.json.count) || 1 };
+    const rec = {
+      key,
+      major: String(major || "").trim(),
+      klass: String(klass || "").trim(),
       count: 1,
       courses: [],
       electives: [],
       ready: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
-    });
-    return { docId: res.id, count: 1 };
+    };
+    await ghPut(path, rec, null, "新建班级：" + key);
+    return { docId: path, count: 1 };
   },
 
   /** 本班课表：先存全量，再把标为选修的从共享里剔掉 */
   async publish(docId, courses, electives) {
-    if (!ensure()) return null;
-    let id = docId;
-    if (!id) return null;
+    if (!docId) return null;
+    const got = await ghGet(docId);
+    if (!got || !got.json) return null;
     const list = Array.isArray(courses) ? courses : [];
     const drop = Array.isArray(electives) ? electives : [];
     const shared = list.filter((c) => !drop.includes(c.name));
-    await db.collection(CLASS_COL).doc(id).update({
-      courses: shared,
-      electives: drop,
-      ready: shared.length > 0,
-      updatedAt: Date.now(),
-    });
-    return id;
+    const rec = got.json;
+    rec.courses = shared;
+    rec.electives = drop;
+    rec.ready = shared.length > 0;
+    rec.updatedAt = Date.now();
+    await ghPut(docId, rec, got.sha, "发布班级课表");
+    return docId;
   },
 };
-
 /* ------------------------------------------------------------ 内置 AI 识别 */
 
 /**
@@ -465,35 +539,8 @@ export async function ocrTimetable(dataUrl, onProgress) {
   return String((res && res.data && res.data.text) || "");
 }
 
-/** 把课表图片交给云开发上的多模态大模型识别 */
+/** 课表识别：统一走内置 AI（recognizeWithKey），保留这个入口兼容旧调用 */
 export async function recognizeTimetable(dataUrl) {
-  if (!ensure()) throw new Error("云服务没加载起来，刷新一下页面再试");
-  if (typeof app.ai !== "function") throw new Error("当前页面没有加载 AI 能力，刷新后重试");
-  const ai = app.ai();
-  const model = ai.createModel("cloudbase");
-
-  let lastErr = null;
-  for (const name of VISION_MODELS) {
-    try {
-      const res = await model.generateText({
-        model: name,
-        messages: [
-          { role: "system", content: SYLLABUS_PROMPT },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: "把这张课表读成 JSON。" },
-              { type: "image_url", image_url: { url: dataUrl } },
-            ],
-          },
-        ],
-      });
-      const data = extractJson(res.text);
-      if (!data || !Array.isArray(data.courses)) throw new Error("模型返回的结构不对");
-      return { model: name, courses: data.courses };
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw lastErr || new Error("识别失败，换一张更清楚的图试试");
+  const r = await recognizeWithKey(dataUrl);
+  return { model: "builtin", courses: r.courses };
 }
