@@ -363,16 +363,18 @@ function renderGrid() {
     block.style.gridColumn = String(c.weekday + 1);
     block.style.gridRow = c.startPeriod + 1 + " / span " + (c.endPeriod - c.startPeriod + 1);
 
-    // 同一时段有多门课时，后面的叠在上面（保持原来的显示方式），右上角标个 ×N
-    const group = weekClasses.filter(
+    // 同一时段有多门课时：只保留一门来显示，右上角标 ×N（N 是"不同的课"的数量）
+    const inSlot = weekClasses.filter(
       (o) => o.weekday === c.weekday && !(o.endPeriod < c.startPeriod || o.startPeriod > c.endPeriod),
     );
-    if (group.length > 1 && group.indexOf(c) > 0) {
+    const courseIds = [...new Set(inSlot.map((o) => o.courseId))];
+    const firstForSlot = inSlot[0];
+    if (courseIds.length > 1 && c !== firstForSlot) {
       block.classList.add("stacked");
     }
-    if (group.length > 1 && group.indexOf(c) === 0) {
-      const badge = el("span", "stack-badge", "×" + group.length);
-      badge.title = "这个时段有 " + group.length + " 门课（不同周次），点开可看全部";
+    if (courseIds.length > 1 && c === firstForSlot) {
+      const badge = el("span", "stack-badge", "×" + courseIds.length);
+      badge.title = "这个时段有 " + courseIds.length + " 门课（不同周次），可在「课表总结」里看全部";
       block.appendChild(badge);
     }
     const linked = linkedTasksOf(c.courseId, c.weekday, c.startPeriod, week);
@@ -1176,7 +1178,7 @@ async function handleSyllabusFile(file) {
 }
 
 function confirmSyllabus() {
-  const courses = rowsToCourses(syllabusRows);
+  const courses = cleanCourses(rowsToCourses(syllabusRows));
   if (!courses.length) {
     showToast("还没有可导入的课，先核对一下课程名和周次。");
     return;
@@ -1300,7 +1302,7 @@ async function publishClass(electives) {
 }
 
 function loadSampleCourses() {
-  state.courses = SAMPLE_COURSES.map((c) => ({ ...c, sessions: c.sessions.map((s) => ({ ...s })) }));
+  state.courses = cleanCourses(SAMPLE_COURSES);
   pushAll();
   renderAll();
   if (classInfo && classInfo.isFirst && !classInfo.ready) {
@@ -1430,7 +1432,10 @@ function enterApp(acc, tasks, greet, courses) {
   state.account = acc;
   state.guest = false;
   state.tasks = tasks;
-  state.courses = courses || [];
+  const rawCourseCount = (courses || []).reduce((n, c) => n + ((c && c.sessions) || []).length, 0);
+  state.courses = cleanCourses(courses || []);
+  const cleanCount = state.courses.reduce((n, c) => n + (c.sessions || []).length, 0);
+  const cleaned = cleanCount < rawCourseCount;
   writeStore();
   $("gate").hidden = true;
   $("guestBar").hidden = true;
@@ -1440,6 +1445,10 @@ function enterApp(acc, tasks, greet, courses) {
   renderAll();
   renderNotifyButton();
   startReminderLoop();
+  // 之前重复导入过的数据，登录时清理一次并写回，省得每次都要手动删
+  if (cleaned) {
+    setTimeout(() => pushAll(), 1200);
+  }
   if (greet) showToast(greet);
 }
 
@@ -1513,13 +1522,42 @@ function showDialog(title, bodyHtml, actions, onMount) {
 let classInfo = null;   // { docId, count, isFirst, ready, electives }
 
 function cleanCourses(list) {
-  return (list || []).map((c) => ({
-    id: c.id || "u" + Math.random().toString(36).slice(2, 8),
-    name: c.name,
-    teacher: c.teacher || "",
-    location: c.location || "",
-    sessions: (c.sessions || []).map((s) => ({ ...s })),
-  }));
+  // 1) 同名的课合并成一门（周次不同的时段都保留）
+  const byName = new Map();
+  const out = [];
+  for (const c of list || []) {
+    const name = String((c && c.name) || "").trim();
+    if (!name) continue;
+    const key = name;
+    if (!byName.has(key)) {
+      const fresh = {
+        id: c.id || "u" + Math.random().toString(36).slice(2, 8),
+        name,
+        teacher: c.teacher || "",
+        location: c.location || "",
+        sessions: [],
+      };
+      byName.set(key, fresh);
+      out.push(fresh);
+    }
+    const target = byName.get(key);
+    if (!target.teacher && c.teacher) target.teacher = c.teacher;
+    if (!target.location && c.location) target.location = c.location;
+    for (const s of c.sessions || []) target.sessions.push({ ...s });
+  }
+
+  // 2) 同一门课里，完全一样的时段（同星期、同起止、同周次）只留一条
+  for (const c of out) {
+    const seen = new Set();
+    c.sessions = c.sessions.filter((s) => {
+      if (!s || !s.weekday) return false;
+      const key = s.weekday + "|" + s.startPeriod + "|" + s.endPeriod + "|" + (Array.isArray(s.weeks) ? s.weeks.join(",") : "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  return out.filter((c) => c.sessions.length > 0);
 }
 
 /** 注册/登录后：跟同班同学共用课表，并告诉他"你是第几个" */
