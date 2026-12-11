@@ -1,5 +1,5 @@
 /* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
-const CACHE = "kejian-shell-v22";
+const CACHE = "kejian-shell-v23";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -84,6 +84,25 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+
+    // 代码类文件（页面/脚本/样式/清单）优先走网络，保证一改就生效；
+    // 离线时再退回缓存。图片等静态资源仍然缓存优先，快。
+    const isCode = /\.(html|js|css|json)$/i.test(url.pathname);
+    if (isCode) {
+      try {
+        const fresh = await fetch(req);
+        if (fresh && fresh.ok) {
+          save(req, fresh);
+          return fresh;
+        }
+      } catch (e) {
+        /* 断网了，走下面缓存 */
+      }
+      const cached = await cache.match(req, { ignoreSearch: false });
+      if (cached) return cached;
+      return fetch(req);
+    }
+
     const hit = await cache.match(req, { ignoreSearch: false });
     const network = fetch(req).then((res) => save(req, res)).catch(() => hit);
     return hit || network;
