@@ -1,5 +1,5 @@
 /* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
-const CACHE = "kejian-shell-v37";
+const CACHE = "kejian-shell-v38";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -57,7 +57,8 @@ function save(req, res) {
 /** 导航：先网络，失败就用缓存的首页兜底 */
 async function handleNavigate(req) {
   try {
-    const res = await fetch(req);
+    // 强制绕过浏览器缓存，保证一改就生效（GitHub Pages 对 html 有 10 分钟缓存）
+    const res = await fetch(new Request(req.url, { cache: "reload", credentials: "same-origin" }));
     if (res && res.ok) return save(req, res);
     throw new Error("bad status " + (res && res.status));
   } catch {
