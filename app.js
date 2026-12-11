@@ -363,17 +363,17 @@ function renderGrid() {
     block.style.gridColumn = String(c.weekday + 1);
     block.style.gridRow = c.startPeriod + 1 + " / span " + (c.endPeriod - c.startPeriod + 1);
 
-    // 同一时段如果有多门课（不同周次上的不同课，在这一周撞上了），横向平分，别叠在一起
+    // 同一时段有多门课时，后面的叠在上面（保持原来的显示方式），右上角标个 ×N
     const group = weekClasses.filter(
       (o) => o.weekday === c.weekday && !(o.endPeriod < c.startPeriod || o.startPeriod > c.endPeriod),
     );
-    if (group.length > 1) {
-      const idx = group.indexOf(c);
-      block.style.justifySelf = "start";
-      block.style.width = 100 / group.length + "%";
-      block.style.marginLeft = (100 / group.length) * idx + "%";
-      block.style.padding = "4px 4px";
-      block.style.fontSize = "10px";
+    if (group.length > 1 && group.indexOf(c) > 0) {
+      block.classList.add("stacked");
+    }
+    if (group.length > 1 && group.indexOf(c) === 0) {
+      const badge = el("span", "stack-badge", "×" + group.length);
+      badge.title = "这个时段有 " + group.length + " 门课（不同周次），点开可看全部";
+      block.appendChild(badge);
     }
     const linked = linkedTasksOf(c.courseId, c.weekday, c.startPeriod, week);
     block.appendChild(el("div", "name", c.courseName));
