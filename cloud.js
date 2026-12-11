@@ -380,6 +380,246 @@ export async function recognizeWithKey(imageDataUrl, apiKey) {
   return { usage: data.usage || null, courses: parsed.courses || [] };
 }
 
+/* ------------------------------------------------------------ 课表整图识别（按天切片） */
+
+/**
+ * 为什么要切片：整张课表压缩到 1400 宽后，格子里的小字糊成一团，
+ * 模型看不清就会编课程名。做法是先找出表格的竖线，把"节次列 + 某一天"拼成一张小图，
+ * 一天一次发给模型，并告诉它这是星期几 —— 小图里的字是原分辨率的，读得准。
+ */
+
+const DAY_NAMES = ["一", "二", "三", "四", "五", "六", "日"];
+
+function loadImageElement(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("这张图片读不出来，换一张试试"));
+    img.src = src;
+  });
+}
+
+/** 找出课表的竖线（表格列边界） */
+function detectColumnLines(canvas) {
+  const ctx = canvas.getContext("2d");
+  const { width, height } = canvas;
+  const data = ctx.getImageData(0, 0, width, height).data;
+  const step = Math.max(1, Math.floor(height / 300));
+  const need = Math.floor((height / step) * 0.45);
+  const hits = [];
+  for (let x = 0; x < width; x += 1) {
+    let dark = 0;
+    for (let y = 0; y < height; y += step) {
+      const i = (y * width + x) * 4;
+      const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      if (lum < 130) dark += 1;
+    }
+    if (dark >= need) hits.push(x);
+  }
+  // 相邻的合并成一条
+  const lines = [];
+  for (const x of hits) {
+    if (lines.length && x - lines[lines.length - 1] <= 4) continue;
+    lines.push(x);
+  }
+  return lines;
+}
+
+/** 把「节次时间列 + 第 dayIndex 天」拼成一张图 */
+function buildDayCanvas(img, lines, dayIndex) {
+  const labelRight = lines[1];
+  const left = lines[dayIndex + 1];
+  const right = dayIndex + 2 < lines.length ? lines[dayIndex + 2] : img.naturalWidth;
+  const labelW = labelRight;
+  const dayW = Math.max(40, right - left);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = labelW + dayW;
+  canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, labelW, img.naturalHeight, 0, 0, labelW, img.naturalHeight);
+  ctx.drawImage(img, left, 0, dayW, img.naturalHeight, labelW, 0, dayW, img.naturalHeight);
+  return canvas;
+}
+
+/** 清理课名：去掉课程号、把末尾的老师名挪出去 */
+function tidyCourse(raw) {
+  let name = String((raw && raw.name) || "").trim();
+  let teacher = String((raw && raw.teacher) || "").trim();
+  name = name.replace(/[（(]\s*\d{6,}[.．][\d.]+\s*[)）]/g, "").trim();
+  name = name.replace(/[（(]\s*[\d.]+\s*[)）]/g, "").trim();
+  const tail = name.match(/[（(]([\u4e00-\u9fa5]{2,4})[)）]\s*$/);
+  if (tail) {
+    if (!teacher) teacher = tail[1];
+    name = name.replace(tail[0], "").trim();
+  }
+  return { name, teacher };
+}
+
+/** 把模型返回的 weeks 规整成数字数组 */
+function tidyWeeks(raw) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map(Number).filter((w) => Number.isFinite(w) && w > 0 && w < 40))].sort((a, b) => a - b);
+  }
+  const s = String(raw || "");
+  const out = new Set();
+  const odd = /单/.test(s);
+  const even = /双/.test(s);
+  for (const part of s.split(/[,，、;；\s]+/)) {
+    const m = part.match(/(\d{1,2})\s*[-~到]\s*(\d{1,2})/);
+    if (m) {
+      for (let w = Number(m[1]); w <= Number(m[2]); w += 1) out.add(w);
+    } else {
+      const single = part.match(/^(\d{1,2})$/);
+      if (single) out.add(Number(single[1]));
+    }
+  }
+  let arr = [...out];
+  if (odd) arr = arr.filter((w) => w % 2 === 1);
+  if (even) arr = arr.filter((w) => w % 2 === 0);
+  return arr.sort((a, b) => a - b);
+}
+
+const DAY_PROMPT = [
+  "你是课表识别助手。图中左边是节次时间列（第一节…第十一节，含 08:00-08:45 这种时间），右边是**星期{DAY}**这一天的课程格子。",
+  '只输出 JSON：{"courses":[{"name":"课名","teacher":"老师","location":"教室","startPeriod":整数,"endPeriod":整数,"weeks":[周次]}]}',
+  "要求：",
+  "1. 只读右边那一列，按左边节次对齐给出 startPeriod / endPeriod（1 到 11）。",
+  "2. 课程名后面形如 (090015040.002) 的是课程号，删掉；后面的 (刘娜) 是老师，放到 teacher。",
+  "3. 周次必须展开成数组：「1-15周」→[1,...,15]；「(单)」只留奇数周；「(双)」只留偶数周；「5-9,11」→[5,6,7,8,9,11]。",
+  "4. 一格里有好几门课（红色字通常是调课/补课），全部列出来。",
+  "5. 看不清的字段留空字符串或空数组；宁可少输出，绝对不许编造课程名。",
+].join("\n");
+
+async function askOneDay(dataUrl, dayIndex) {
+  const key = aiKey();
+  const prompt = DAY_PROMPT.replace("{DAY}", DAY_NAMES[dayIndex]);
+  const resp = await fetch("https://api.deepseek.com/chat/completions", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: "Bearer " + key },
+    body: JSON.stringify({
+      model: "deepseek-flash",
+      thinking: { type: "disabled" },
+      messages: [
+        { role: "system", content: prompt },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "只输出 JSON。" },
+            { type: "image_url", image_url: { url: dataUrl } },
+          ],
+        },
+      ],
+    }),
+  });
+  const raw = await resp.text();
+  if (!resp.ok) {
+    let msg = raw.slice(0, 200);
+    try { msg = JSON.parse(raw).error.message || msg; } catch (e) {}
+    throw new Error(friendlyAiError(msg, resp.status));
+  }
+  const data = JSON.parse(raw);
+  const content = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+  if (start < 0 || end <= start) return [];
+  let parsed = null;
+  try { parsed = JSON.parse(content.slice(start, end + 1)); } catch (e) { return []; }
+  const list = Array.isArray(parsed.courses) ? parsed.courses : [];
+  const out = [];
+  for (const c of list) {
+    const { name, teacher } = tidyCourse(c);
+    if (name.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "").length < 2) continue;
+    const sp = Math.min(11, Math.max(1, Number(c.startPeriod) || 1));
+    const ep = Math.min(11, Math.max(sp, Number(c.endPeriod) || sp));
+    out.push({
+      name,
+      teacher: teacher || String(c.teacher || ""),
+      location: String(c.location || "").trim(),
+      weekday: dayIndex + 1,
+      startPeriod: sp,
+      endPeriod: ep,
+      weeks: tidyWeeks(c.weeks),
+    });
+  }
+  return out;
+}
+
+/**
+ * 整张课表识别：自动切列 → 一天一次 → 合并
+ * @returns {{courses:Array, mode:"tiled"|"single"}}
+ */
+export async function recognizeTimetableImage(file, onProgress) {
+  const rawUrl = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("读不到这张图片"));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(file);
+  });
+  const img = await loadImageElement(rawUrl);
+
+  // 原分辨率画到画布上（太大的话限到 3600 宽，保证字还清楚）
+  const scale = Math.min(1, 3600 / img.naturalWidth);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+
+  const lines = detectColumnLines(canvas);
+  const ok = lines.length >= 6 && lines.length <= 10 && lines[1] >= 60 && lines[1] < canvas.width * 0.35;
+
+  if (!ok) {
+    // 找不到表格线（可能是随手拍的照片）→ 退回整图识别
+    if (onProgress) onProgress("这张图看不出表格线，按整张识别，结果可能不准…");
+    const small = await fileToDataUrl(file, 1600);
+    const r = await recognizeWithKey(small, aiKey());
+    return {
+      mode: "single",
+      courses: (r.courses || []).map((c) => {
+        const { name, teacher } = tidyCourse(c);
+        return {
+          name,
+          teacher: teacher || String(c.teacher || ""),
+          location: String(c.location || ""),
+          weekday: Math.min(7, Math.max(1, Number(c.weekday) || 1)),
+          startPeriod: Math.min(11, Math.max(1, Number(c.startPeriod) || 1)),
+          endPeriod: Math.min(11, Math.max(Number(c.startPeriod) || 1, Number(c.endPeriod) || 1)),
+          weeks: tidyWeeks(c.weeks),
+        };
+      }).filter((c) => c.name.replace(/\s/g, "").length >= 2),
+    };
+  }
+
+  const days = Math.min(7, lines.length - 2);
+  const all = [];
+  for (let d = 0; d < days; d += 1) {
+    if (onProgress) onProgress("正在读星期" + DAY_NAMES[d] + "（" + (d + 1) + "/" + days + "）…");
+    const dayCanvas = buildDayCanvas(canvas, lines, d);
+    const dataUrl = dayCanvas.toDataURL("image/jpeg", 0.92);
+    try {
+      const got = await askOneDay(dataUrl, d);
+      all.push(...got);
+    } catch (e) {
+      if (d === 0) throw e;   // 第一列就失败，直接抛给用户
+      // 后面某一列失败不影响其它天
+    }
+  }
+
+  // 去重（同一天、同名、同起始节只留一条）
+  const seen = new Set();
+  const merged = [];
+  for (const c of all) {
+    const key = c.weekday + "|" + c.name + "|" + c.startPeriod + "|" + c.endPeriod;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(c);
+  }
+  merged.sort((a, b) => a.weekday - b.weekday || a.startPeriod - b.startPeriod);
+  return { mode: "tiled", courses: merged };
+}
+
 /* ------------------------------------------------------------ 本机 OCR 兜底 */
 
 let ocrLoading = null;

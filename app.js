@@ -4,7 +4,7 @@ import {
   weekClassReminders, weekOfDate, weekStartDate, weekdayOf,
 } from "./lib/week.js";
 import { COURSES as SAMPLE_COURSES, PERIODS, SEMESTER } from "./lib/my-courses.js";
-import { account, classroom, recognizeWithKey, fileToDataUrl, aiKey } from "./cloud.js";
+import { account, classroom, recognizeWithKey, recognizeTimetableImage, fileToDataUrl, aiKey } from "./cloud.js";
 
 /* ================================================================== 状态 */
 
@@ -874,16 +874,23 @@ async function handleSyllabusFile(file) {
   status.textContent = "正在压缩图片…";
 
   try {
-    const dataUrl = await fileToDataUrl(file, 1400);
+    // 预览图缩小一点就够，真正的识别用的是原分辨率切片
+    const previewUrl = await fileToDataUrl(file, 1400);
     const preview = $("syllabusPreview");
-    preview.src = dataUrl;
+    preview.src = previewUrl;
     preview.hidden = false;
 
-    status.textContent = "正在识别这张课表，通常 2–5 秒…";
+    status.textContent = "正在识别这张课表：先找表格线，再一天一天读…";
 
     let rawRows = [];
     try {
-      const result = await recognizeWithKey(dataUrl, aiKey());
+      const result = await recognizeTimetableImage(file, (msg) => {
+        status.textContent = msg;
+      });
+      if (result.mode === "single") {
+        status.className = "sheet-status warn";
+        status.textContent = "这张图看不出表格线（可能是拍的），只能整张识别，结果可能不准，请仔细核对。";
+      }
       rawRows = result.courses
         .filter((c) => {
           const name = String((c && c.name) || "").trim();
