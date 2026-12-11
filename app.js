@@ -356,10 +356,25 @@ function renderGrid() {
   const colors = {};
   state.courses.forEach((c, i) => { colors[c.id] = "c" + (i % 8); });
 
-  for (const c of classesInWeek(state.courses, week, state.semester, PERIODS)) {
+  const weekClasses = classesInWeek(state.courses, week, state.semester, PERIODS);
+
+  for (const c of weekClasses) {
     const block = el("div", "block " + (colors[c.courseId] || "c0"));
     block.style.gridColumn = String(c.weekday + 1);
     block.style.gridRow = c.startPeriod + 1 + " / span " + (c.endPeriod - c.startPeriod + 1);
+
+    // 同一时段如果有多门课（不同周次上的不同课，在这一周撞上了），横向平分，别叠在一起
+    const group = weekClasses.filter(
+      (o) => o.weekday === c.weekday && !(o.endPeriod < c.startPeriod || o.startPeriod > c.endPeriod),
+    );
+    if (group.length > 1) {
+      const idx = group.indexOf(c);
+      block.style.justifySelf = "start";
+      block.style.width = 100 / group.length + "%";
+      block.style.marginLeft = (100 / group.length) * idx + "%";
+      block.style.padding = "4px 4px";
+      block.style.fontSize = "10px";
+    }
     const linked = linkedTasksOf(c.courseId, c.weekday, c.startPeriod, week);
     block.appendChild(el("div", "name", c.courseName));
     block.appendChild(el("div", "meta", c.location || "教室待补"));
@@ -428,13 +443,17 @@ function mgKey(day, period) {
   return day + "-" + period;
 }
 
-function miniCourseAt(day, period) {
+function miniCoursesAt(day, period) {
+  const hits = [];
   for (const c of state.courses) {
     for (const s of c.sessions || []) {
-      if (s.weekday === day && period >= s.startPeriod && period <= s.endPeriod) return c;
+      if (s.weekday === day && period >= s.startPeriod && period <= s.endPeriod) {
+        if (!hits.some((h) => h.course === c)) hits.push({ course: c, weeks: s.weeks });
+        break;
+      }
     }
   }
-  return null;
+  return hits;
 }
 
 function openGridSheet() {
@@ -462,10 +481,14 @@ function renderMiniGrid() {
     wrap.appendChild(el("div", "mg-period", String(period)));
     for (let d = 1; d <= 7; d += 1) {
       const cell = el("div", "mg-cell");
-      const course = miniCourseAt(d, period);
-      if (course) {
+      const hits = miniCoursesAt(d, period);
+      if (hits.length) {
         cell.classList.add("has");
-        cell.textContent = course.name;
+        cell.textContent = hits.map((h) => h.course.name).join(" ・ ");
+        if (hits.length > 1) cell.style.fontSize = "9.5px";
+        cell.title = hits
+          .map((h) => h.course.name + "（" + describeWeeks(h.weeks) + "）")
+          .join("\n");
       }
       if (gridSel.has(mgKey(d, period))) cell.classList.add("sel");
       cell.addEventListener("mousedown", (ev) => {
@@ -541,6 +564,16 @@ function applyCourseSettings() {
       course.sessions = (course.sessions || []).filter(
         (sess) => !(sess.weekday === d && !(e < sess.startPeriod || s > sess.endPeriod)),
       );
+      const dup = (course.sessions || []).some(
+        (sess) =>
+          sess.weekday === d &&
+          sess.startPeriod === s &&
+          sess.endPeriod === e &&
+          Array.isArray(sess.weeks) &&
+          sess.weeks.length === weeks.length &&
+          sess.weeks.every((w, i) => w === weeks[i]),
+      );
+      if (dup) continue;
       course.sessions.push({
         weekday: d,
         startPeriod: s,
@@ -1666,8 +1699,17 @@ $("btnCourseSettings") &&
       return;
     }
     const days = new Set();
-    for (const k of gridSel) days.add(k.split("-")[0]);
-    $("cfHead").textContent = "给选中的 " + gridSel.size + " 个格子设置课程（涉及 " + days.size + " 天）";
+    const existing = new Set();
+    for (const k of gridSel) {
+      const parts = k.split("-");
+      days.add(parts[0]);
+      for (const h of miniCoursesAt(Number(parts[0]), Number(parts[1]))) existing.add(h.course.name);
+    }
+    let head = "给选中的 " + gridSel.size + " 个格子设置课程（涉及 " + days.size + " 天）";
+    if (existing.size) {
+      head += "\n这些格子已经有：" + [...existing].join("、") + "。新设的课会叠加，不会覆盖它们。";
+    }
+    $("cfHead").textContent = head;
     $("cfWeeks").value = "1-" + SEMESTER.totalWeeks;
     $("courseForm").hidden = false;
     $("cfName").focus();
