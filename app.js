@@ -340,10 +340,10 @@ function renderGrid() {
   }
 
   for (const p of PERIODS) {
+    // 每个学校上课时间不一样，这里只显示第几节，不写具体时刻
     const timeCell = el("div", "cell-time");
     timeCell.appendChild(el("b", null, String(p.index)));
-    timeCell.appendChild(el("span", null, p.start));
-    timeCell.appendChild(el("span", null, p.end));
+    timeCell.appendChild(el("span", null, "第" + p.index + "节"));
     grid.appendChild(timeCell);
     for (let d = 1; d <= 7; d += 1) {
       const bg = el("div", "cell-bg" + (isCurrentWeek && d === todayWeekday ? " today" : ""));
@@ -986,8 +986,25 @@ function weeksToText(weeks) {
 
 let syllabusRows = [];
 
+/** 上传课表面板里的"开学时间 + 各周日期" */
+function renderSyllabusTerm() {
+  const input = $("syllabusStart");
+  const box = $("syllabusWeeks");
+  if (!input || !box) return;
+  if (!input.value) input.value = formatDate(state.semester.firstWeekMonday);
+  const total = SEMESTER.totalWeeks;
+  const lines = [];
+  for (let w = 1; w <= total; w += 1) {
+    const monday = addDays(state.semester.firstWeekMonday, (w - 1) * 7);
+    const sunday = addDays(monday, 6);
+    lines.push("第" + w + "周（" + (w % 2 === 1 ? "单" : "双") + "）" + formatDate(monday).slice(5) + " ~ " + formatDate(sunday).slice(5));
+  }
+  box.textContent = "开学时间定下来后，各周对应的日期如下（点上传后按这个算周次）：\n" + lines.join("\n");
+}
+
 function openSyllabusSheet() {
   syllabusRows = [];
+  renderSyllabusTerm();
   $("syllabusSheet").hidden = false;
   document.body.classList.add("sheet-open");
   $("syllabusPreview").hidden = true;
@@ -1215,7 +1232,7 @@ function confirmSyllabus() {
 function askElectives() {
   const names = state.courses.map((c) => c.name);
   if (!names.length) return;
-  const html = "<p>同班同学注册时会直接用这份课表，所以还得请你确认一下：<b>哪几门是选修课</b>？<br>"
+  const html = "<p>同学校、同专业、同班的同学注册时会直接用这份课表，所以还得请你确认一下：<b>哪几门是选修课</b>？<br>"
     + "选修课每人不一样，勾掉的不会放进共享课表。</p><div class=\"pick-list\" id=\"pickList\"></div>";
   showDialog("这批课里，哪些是选修课？", html, [
     { label: "没有选修", onClick: () => publishClass([]) },
@@ -1257,7 +1274,7 @@ function renderShareButton() {
 
 /** 老账号补填专业/班级 */
 function askMajorClass() {
-  const html = '<p>填上你的专业和班级，同班同学上传过课表之后，你就不用手动再传一遍了。</p>'
+  const html = '<p>填上学校、专业和班级，同学校同专业同班的同学上传过课表之后，你就不用手动再传一遍了。</p>'
     + '<div class="gate-row" style="margin-top:12px">'
     + '<label>专业<input id="fixMajor" maxlength="20" placeholder="如：计算机科学与技术" /></label>'
     + '<label>班级<input id="fixClass" maxlength="10" placeholder="如：6班" /></label>'
@@ -1272,10 +1289,10 @@ function askMajorClass() {
           await account.setClass(state.account.docId, major, klass);
           state.account.major = major;
           state.account.klass = klass;
-          const info = await joinClassroom(major, klass);
+          const info = await joinClassroom(state.account.school, major, klass);
           $("dlg").hidden = true;
           renderAll();
-          const tip = welcomeForClass(info, major, klass);
+          const tip = welcomeForClass(info, state.account.school, major, klass);
           if (tip) setTimeout(() => showDialog(tip.title, tip.body, tip.actions), 200);
         } catch (e) {
           showToast("保存失败：" + ((e && (e.message || e.msg)) || "网络问题"));
@@ -1293,7 +1310,7 @@ $("btnShareClass") && $("btnShareClass").addEventListener("click", () => {
 async function publishClass(electives) {
   try {
     if (!classInfo.docId && state.account && state.account.major && state.account.klass) {
-      const made = await classroom.ensureDoc(state.account.major, state.account.klass);
+      const made = await classroom.ensureDoc(state.account.school, state.account.major, state.account.klass);
       if (made) classInfo.docId = made.docId;
     }
     await classroom.publish(classInfo.docId, state.courses, electives);
@@ -1301,8 +1318,8 @@ async function publishClass(electives) {
     classInfo.electives = electives;
     renderShareButton();
     showToast(electives.length
-      ? "已共享给同班同学（" + (state.courses.length - electives.length) + " 门必修），" + electives.length + " 门记为选修。"
-      : "已把 " + state.courses.length + " 门课共享给同班同学。");
+      ? "已共享给同学校同专业同班的同学（" + (state.courses.length - electives.length) + " 门必修），" + electives.length + " 门记为选修。"
+      : "已把 " + state.courses.length + " 门课共享给同学校同专业同班的同学。");
   } catch (e) {
     showToast("共享课表失败：" + ((e && (e.message || e.msg)) || "网络问题"));
   }
@@ -1471,7 +1488,7 @@ async function doLogin(username, password) {
 
     // 同班同学：如果本班已有课表而自己还没导入过，提示一句（不重复计数）
     if (acc.major && acc.klass) {
-      const cls = await classroom.find(acc.major, acc.klass).catch(() => null);
+      const cls = await classroom.find(acc.school, acc.major, acc.klass).catch(() => null);
       if (!cls) {
         classInfo = { docId: null, count: 1, isFirst: true, ready: false, courses: [], electives: [] };
         renderShareButton();
@@ -1480,8 +1497,8 @@ async function doLogin(username, password) {
         classInfo = { docId: cls._id, count: cls.count || 1, isFirst: false, ready: !!cls.ready, courses: cls.courses || [], electives: cls.electives || [] };
         if (cls.ready && !state.courses.length) {
           setTimeout(() => showDialog(
-            acc.major + " " + acc.klass + " 已经有课表了",
-            "本班同学上传过课表（" + (cls.courses || []).length + " 门必修）。要直接用它吗？<br>用完之后，你只需要加自己的选修课。",
+            [acc.school, acc.major, acc.klass].filter(Boolean).join(" ") + " 已经有课表了",
+            "同学校同专业同班的同学上传过课表（" + (cls.courses || []).length + " 门必修）。要直接用它吗？<br>用完之后，你只需要加自己的选修课。",
             [
               { label: "不用，我自己传", close: true },
               { label: "用班级课表", primary: true, close: false, onClick: () => {
@@ -1568,10 +1585,10 @@ function cleanCourses(list) {
 }
 
 /** 注册/登录后：跟同班同学共用课表，并告诉他"你是第几个" */
-async function joinClassroom(major, klass) {
+async function joinClassroom(school, major, klass) {
   if (!major || !klass) return null;
   try {
-    const info = await classroom.join(major, klass);
+    const info = await classroom.join(school, major, klass);
     classInfo = info;
     return info;
   } catch (e) {
@@ -1580,14 +1597,14 @@ async function joinClassroom(major, klass) {
   }
 }
 
-function welcomeForClass(info, major, klass) {
-  const who = major + " " + klass;
+function welcomeForClass(info, school, major, klass) {
+  const who = [school, major, klass].filter(Boolean).join(" ");
   if (!info) return null;
 
   if (info.isFirst) {
     return {
       title: "你是" + who + "第一个注册的同学",
-      body: "本班还没有课表。你把课表传上来之后，同班同学注册时就能直接用，不用再传一遍。<br><br>传完会请你顺便勾一下：<b>哪几门是选修课</b>（选修每人不同，不放进共享课表）。",
+      body: "同学校同专业同班的同学还没有课表。你传上来之后，他们注册时就能直接用，不用再传一遍。<br><br>传完会请你顺便勾一下：<b>哪几门是选修课</b>（选修每人不同，不放进共享课表）。",
       actions: [
         { label: "稍后再说", close: true },
         { label: "现在上传课表", primary: true, onClick: () => openSyllabusSheet() },
@@ -1617,19 +1634,19 @@ function welcomeForClass(info, major, klass) {
   };
 }
 
-async function doRegister(nick, username, password, major, klass) {
+async function doRegister(nick, username, password, school, major, klass, enrollYear) {
   const btn = $("btnDoRegister");
   const old = btn.textContent;
   btn.textContent = "注册中…";
   btn.disabled = true;
   try {
-    const acc = await account.register({ username, nick, password, major, klass });
+    const acc = await account.register({ username, nick, password, school, major, klass, enrollYear });
 
-    const info = await joinClassroom(major, klass);
+    const info = await joinClassroom(school, major, klass);
     const shared = info && info.ready ? cleanCourses(info.courses) : [];
     enterApp(acc, [], "注册成功，欢迎「" + nick + "」。", shared);
 
-    const tip = welcomeForClass(info, major, klass);
+    const tip = welcomeForClass(info, school, major, klass);
     if (tip) setTimeout(() => showDialog(tip.title, tip.body, tip.actions), 400);
   } catch (e) {
     showToast("注册失败：" + ((e && (e.message || e.msg)) || "稍后再试"));
@@ -1639,11 +1656,34 @@ async function doRegister(nick, username, password, major, klass) {
   }
 }
 
+/** 把已注册过的学校/专业/班级/年级填进下拉候选 */
+async function fillRegisterOptions() {
+  try {
+    const opt = await account.options();
+    const fill = (id, list) => {
+      const box = $(id);
+      if (!box) return;
+      box.innerHTML = "";
+      for (const v of list || []) {
+        const o = document.createElement("option");
+        o.value = v;
+        box.appendChild(o);
+      }
+    };
+    fill("optSchools", opt.schools);
+    fill("optMajors", opt.majors);
+    fill("optClasses", opt.classes);
+    fill("optYears", opt.years);
+  } catch (e) {
+    /* 拉不到就算了，手打也能注册 */
+  }
+}
+
 function togglePanel(which) {
   $("loginForm").hidden = which !== "login";
   $("registerForm").hidden = which !== "register";
   if (which === "login") $("loginUser").focus();
-  if (which === "register") $("regNick").focus();
+  if (which === "register") { $("regNick").focus(); fillRegisterOptions(); }
 }
 
 $("btnLogin").addEventListener("click", () => togglePanel($("loginForm").hidden ? "login" : "none"));
@@ -1662,13 +1702,15 @@ $("registerForm").addEventListener("submit", (e) => {
   const nick = $("regNick").value.trim();
   const u = $("regUser").value.trim();
   const p = $("regPass").value;
+  const school = $("regSchool").value.trim();
   const major = $("regMajor").value.trim();
   const klass = $("regClass").value.trim();
+  const year = $("regYear").value.trim();
   if (!nick) { showToast("填一个昵称，别人看到的就是它。"); return; }
   if (!/^[A-Za-z0-9_]{3,20}$/.test(u)) { showToast("账号用 3–20 位字母、数字或下划线。"); return; }
   if (p.length < 6) { showToast("密码至少 6 位。"); return; }
-  if (!major || !klass) { showToast("填一下专业和班级，这样同班同学就不用重复传课表了。"); return; }
-  doRegister(nick, u, p, major, klass);
+  if (!school || !major || !klass) { showToast("学校、专业、班级都填一下，这样同班同学就不用重复传课表了。"); return; }
+  doRegister(nick, u, p, school, major, klass, year);
 });
 
 /* ---- 到点提醒的开关 ---- */
@@ -1867,6 +1909,22 @@ syncOnline();
 /* ---------------------------------------------------------------- 课表上传入口 */
 
 $("btnSyllabus").addEventListener("click", openSyllabusSheet);
+$("syllabusStart") &&
+  $("syllabusStart").addEventListener("change", (e) => {
+    const v = String(e.target.value || "").trim();
+    if (!v) return;
+    const picked = new Date(v + "T00:00:00");
+    if (isNaN(picked.getTime())) return;
+    state.semester.firstWeekMonday = startOfDay(picked);
+    state.week = Math.min(Math.max(weekOfDate(today(), state.semester), 1), state.semester.totalWeeks);
+    writeStore();
+    renderSyllabusTerm();
+    renderHeader();
+    renderGrid();
+    renderNextStrip();
+    if (state.account) pushAll();
+    showToast("开学时间已更新为 " + formatDate(state.semester.firstWeekMonday));
+  });
 $("btnSyllabusEmpty").addEventListener("click", openSyllabusSheet);
 $("btnCloseSyllabus").addEventListener("click", closeSyllabusSheet);
 $("btnPickSyllabus").addEventListener("click", () => $("syllabusFile").click());

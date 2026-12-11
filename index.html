@@ -34,11 +34,18 @@
       <label>昵称<input id="regNick" maxlength="12" placeholder="给自己起个名字，比如「小菲」" /></label>
       <label>账号<input id="regUser" autocomplete="username" placeholder="3–20 位字母/数字/下划线" /></label>
       <label>密码<input id="regPass" type="password" autocomplete="new-password" placeholder="至少 6 位" /></label>
+      <label>学校<input id="regSchool" list="optSchools" maxlength="24" placeholder="选一个或手动输入，如：郑州西亚斯学院" /></label>
       <div class="gate-row">
-        <label>专业<input id="regMajor" maxlength="20" placeholder="如：计算机科学与技术" /></label>
-        <label>班级<input id="regClass" maxlength="10" placeholder="如：2 班" /></label>
+        <label>专业<input id="regMajor" list="optMajors" maxlength="20" placeholder="选一个或手动输入" /></label>
+        <label>班级<input id="regClass" list="optClasses" maxlength="10" placeholder="选一个或手动输入" /></label>
       </div>
-      <p class="gate-hint">填上专业和班级，同一班的同学上传过课表后，你就不用再传一遍了。</p>
+      <label>入学年级<input id="regYear" list="optYears" maxlength="10" placeholder="选一个或手动输入，如：2026 级" /></label>
+      <datalist id="optSchools"></datalist>
+      <datalist id="optMajors"></datalist>
+      <datalist id="optClasses"></datalist>
+      <datalist id="optYears"></datalist>
+      <p class="gate-hint">填上学校、专业、班级，同一个班的同学上传过课表后，你就不用再传一遍了。</p>
+      <p class="gate-note" style="text-align:left">下拉里是别的同学填过的选项；<b>没有你要的，直接手打输入</b>也一样能保存。</p>
       <button class="primary" type="submit" id="btnDoRegister">注册并开始用</button>
       <p class="gate-note" style="text-align:left">不需要邮箱。密码就是解开你数据的钥匙——<b>忘了密码，数据就找不回来了</b>。</p>
     </form>
@@ -173,6 +180,10 @@
     </div>
     <input type="file" id="syllabusFile" accept="image/*" hidden />
     <div class="sheet-body">
+      <div class="sheet-term">
+        <label>开学时间（第 1 周的周一）<input type="date" id="syllabusStart" /></label>
+        <p class="sheet-status" id="syllabusWeeks"></p>
+      </div>
       <button class="upload-drop" id="btnPickSyllabus">
         <span class="upload-icon" aria-hidden="true">＋</span>
         <span>选一张课表截图或照片</span>

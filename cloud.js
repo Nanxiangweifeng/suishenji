@@ -140,7 +140,7 @@ export const account = {
   },
 
   /** 注册：昵称 / 账号 / 密码（专业、班级可空） */
-  async register({ username, nick, password, major, klass }) {
+  async register({ username, nick, password, school, major, klass, enrollYear }) {
     const name = String(username || "").trim();
     if (!name) throw new Error("账号不能为空");
 
@@ -151,15 +151,27 @@ export const account = {
     const res = await bridgeCall("register", {
       username: name,
       nick: nick || name,
+      school: school || "",
       major: major || "",
       klass: klass || "",
+      enrollYear: enrollYear || "",
       salt,
       iv,
       ct,
       pwd: await sha256Hex(password + ":" + salt),
     });
 
-    return { username: name, nick: nick || name, major: major || "", klass: klass || "", docId: res.id, key, salt };
+    return {
+      username: name,
+      nick: nick || name,
+      school: school || "",
+      major: major || "",
+      klass: klass || "",
+      enrollYear: enrollYear || "",
+      docId: res.id,
+      key,
+      salt,
+    };
   },
 
   /** 登录：账号 / 密码 → 解密出任务和课表 */
@@ -179,14 +191,31 @@ export const account = {
     return {
       username: doc.username,
       nick: doc.nick || doc.username,
+      school: doc.school || "",
       major: doc.major || "",
       klass: doc.klass || "",
+      enrollYear: doc.enrollYear || "",
       docId: doc.id,
       key,
       salt: doc.salt,
       tasks: payload.tasks || [],
       courses: payload.courses || [],
     };
+  },
+
+  /** 拉取已注册过的学校/专业/班级/年级，给注册页做下拉候选 */
+  async options() {
+    try {
+      const res = await bridgeCall("options", {});
+      return {
+        schools: res.schools || [],
+        majors: res.majors || [],
+        classes: res.classes || [],
+        years: res.years || [],
+      };
+    } catch (e) {
+      return { schools: [], majors: [], classes: [], years: [] };
+    }
   },
 
   /** 补填/修改 专业和班级 */
@@ -260,8 +289,8 @@ export function fileToDataUrl(file, maxSide) {
 
 /* ------------------------------------------------------------ 班级共享课表 */
 
-function classKey(major, klass) {
-  return String(major || "").trim() + "|" + String(klass || "").trim();
+function classKey(school, major, klass) {
+  return String(school || "").trim() + "|" + String(major || "").trim() + "|" + String(klass || "").trim();
 }
 
 function shapeClass(c, extra) {
@@ -278,26 +307,26 @@ function shapeClass(c, extra) {
 export const classroom = {
   key: classKey,
 
-  async find(major, klass) {
-    const key = classKey(major, klass);
-    if (key === "|") return null;
+  async find(school, major, klass) {
+    const key = classKey(school, major, klass);
+    if (key === "||") return null;
     const res = await bridgeCall("classFind", { key });
     return res.cls ? shapeClass(res.cls, { isFirst: false }) : null;
   },
 
   /** 加入一个班：返回序号、共享课表和"是不是第一个" */
-  async join(major, klass) {
-    const key = classKey(major, klass);
-    if (key === "|") return null;
-    const res = await bridgeCall("classJoin", { key, major, klass });
+  async join(school, major, klass) {
+    const key = classKey(school, major, klass);
+    if (key === "||") return null;
+    const res = await bridgeCall("classJoin", { key, school, major, klass });
     return shapeClass(res.cls, { isFirst: !!res.cls.isFirst });
   },
 
   /** 还没有班级记录时先建一个（老账号补共享用） */
-  async ensureDoc(major, klass) {
-    const key = classKey(major, klass);
-    if (key === "|") return null;
-    const res = await bridgeCall("classEnsure", { key, major, klass });
+  async ensureDoc(school, major, klass) {
+    const key = classKey(school, major, klass);
+    if (key === "||") return null;
+    const res = await bridgeCall("classEnsure", { key, school, major, klass });
     return { docId: res.cls.id, count: res.cls.count };
   },
 

@@ -516,3 +516,18 @@ body.sheet-open { overflow: hidden; }
 
 .sheet-actions .ghost.danger { color: #b4442e; border-color: #eccdc4; }
 .sheet-actions .ghost.danger:hover { background: #fdf1ee; }
+
+/* 上传课表面板：开学时间 + 周次日期 */
+.sheet-term { margin-bottom: 12px; }
+.sheet-term label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color: var(--muted); }
+.sheet-term input[type="date"] {
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; font: inherit; font-size: 13px;
+  color: var(--ink); background: #fff; width: 200px;
+}
+.sheet-term #syllabusWeeks {
+  margin: 8px 0 0; max-height: 120px; overflow-y: auto; white-space: pre-line; font-size: 12px;
+  line-height: 1.7; color: var(--muted); background: #fbfcf7; border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px;
+}
+/* 左侧节次列只要一行字 */
+.cell-time span { font-size: 10px; }
