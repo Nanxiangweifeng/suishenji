@@ -1,0 +1,34 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>识别自检</title>
+<body style="font:14px/1.6 monospace;padding:16px">
+<h3>课表识别自检</h3>
+<div id="log">开始…</div>
+<pre id="out" style="white-space:pre-wrap"></pre>
+<script type="module">
+import { recognizeTimetableImage } from "./cloud.js";
+const log = (s) => { document.getElementById("log").textContent = s; };
+try {
+  const blob = await (await fetch("./_t.jpg?x=" + Date.now())).blob();
+  const file = new File([blob], "timetable.jpg", { type: "image/jpeg" });
+  log("图片已载入 " + Math.round(blob.size / 1024) + "KB");
+  const t0 = Date.now();
+  const r = await recognizeTimetableImage(file, (m) => log(m));
+  const ms = Date.now() - t0;
+  const byDay = {};
+  for (const c of r.courses) (byDay[c.weekday] = byDay[c.weekday] || []).push(c);
+  let txt = "模式: " + r.mode + " / 用时 " + ms + "ms / 共 " + r.courses.length + " 条\n\n";
+  for (const d of Object.keys(byDay).sort()) {
+    txt += "星期" + d + ":\n";
+    for (const c of byDay[d]) {
+      txt += "  " + c.name + " | 第" + c.startPeriod + "-" + c.endPeriod + "节 | " + (c.teacher || "-") + " | " + (c.location || "-") + " | 周" + (c.weeks.length ? c.weeks.join(",") : "-") + "\n";
+    }
+  }
+  txt += "\n--- 原始 JSON ---\n" + JSON.stringify(r.courses);
+  document.getElementById("out").textContent = txt;
+  log("完成");
+} catch (e) {
+  document.getElementById("out").textContent = "出错: " + (e && e.message);
+  log("失败");
+}
+</script>
