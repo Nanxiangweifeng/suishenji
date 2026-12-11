@@ -6,29 +6,36 @@
 <div id="log">开始…</div>
 <pre id="out" style="white-space:pre-wrap"></pre>
 <script type="module">
-import { recognizeTimetableImage } from "./cloud.js";
 const log = (s) => { document.getElementById("log").textContent = s; };
+const out = (s) => { document.getElementById("out").textContent = s; };
 try {
-  const blob = await (await fetch("./_t.jpg?x=" + Date.now())).blob();
+  let mod;
+  try {
+    mod = await import("./cloud.js?x=" + Date.now());
+  } catch (e) {
+    out("加载 cloud.js 失败: " + (e && e.message));
+    log("失败");
+    throw e;
+  }
+  out("cloud.js 已加载，导出: " + Object.keys(mod).join(", "));
+  log("正在取图…");
+  const resp = await fetch("./_t.jpg?x=" + Date.now());
+  const blob = await resp.blob();
+  log("图片 " + Math.round(blob.size / 1024) + "KB，开始识别…");
   const file = new File([blob], "timetable.jpg", { type: "image/jpeg" });
-  log("图片已载入 " + Math.round(blob.size / 1024) + "KB");
   const t0 = Date.now();
-  const r = await recognizeTimetableImage(file, (m) => log(m));
+  const r = await mod.recognizeTimetableImage(file, (m) => log(m));
   const ms = Date.now() - t0;
   const byDay = {};
   for (const c of r.courses) (byDay[c.weekday] = byDay[c.weekday] || []).push(c);
   let txt = "模式: " + r.mode + " / 用时 " + ms + "ms / 共 " + r.courses.length + " 条\n\n";
   for (const d of Object.keys(byDay).sort()) {
     txt += "星期" + d + ":\n";
-    for (const c of byDay[d]) {
-      txt += "  " + c.name + " | 第" + c.startPeriod + "-" + c.endPeriod + "节 | " + (c.teacher || "-") + " | " + (c.location || "-") + " | 周" + (c.weeks.length ? c.weeks.join(",") : "-") + "\n";
-    }
+    for (const c of byDay[d]) txt += "  " + c.name + " | 第" + c.startPeriod + "-" + c.endPeriod + "节 | " + (c.teacher || "-") + " | 周" + (c.weeks.length ? c.weeks.join(",") : "-") + "\n";
   }
-  txt += "\n--- 原始 JSON ---\n" + JSON.stringify(r.courses);
-  document.getElementById("out").textContent = txt;
+  out(txt);
   log("完成");
 } catch (e) {
-  document.getElementById("out").textContent = "出错: " + (e && e.message);
-  log("失败");
+  log("出错: " + (e && e.message));
 }
 </script>
