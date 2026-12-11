@@ -470,23 +470,28 @@ function normalizeColumns(lines, width) {
 }
 
 /** 把「节次时间列 + 第 dayIndex 天」拼成一张图 */
-function buildDayCanvas(source, layout, dayIndex) {
+function buildDayCanvas(source, layout, dayIndex, halfTop) {
   const srcW = source.naturalWidth || source.width;
   const srcH = source.naturalHeight || source.height;
   const col = layout.cols[dayIndex];
   if (!col) return null;
 
   const labelW = layout.labelRight;
-  const dayW = Math.max(60, col.right - col.left);
+  // 右侧多留一点重叠，避免格子里最右边的周次文字被裁掉
+  const overlap = Math.min(70, Math.round((col.right - col.left) * 0.12));
+  const dayW = Math.max(60, col.right - col.left + overlap);
+
+  const y0 = 0;
+  const cropH = srcH;
 
   const canvas = document.createElement("canvas");
   canvas.width = labelW + dayW;
-  canvas.height = srcH;
+  canvas.height = cropH;
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(source, 0, 0, labelW, srcH, 0, 0, labelW, srcH);
-  ctx.drawImage(source, col.left, 0, dayW, srcH, labelW, 0, dayW, srcH);
+  ctx.drawImage(source, 0, y0, labelW, cropH, 0, 0, labelW, cropH);
+  ctx.drawImage(source, col.left, y0, Math.min(dayW, srcW - col.left), cropH, labelW, 0, Math.min(dayW, srcW - col.left), cropH);
   return canvas;
 }
 
@@ -655,26 +660,33 @@ export async function recognizeTimetableFromUrl(rawUrl, onProgress) {
   const all = [];
   for (let d = 0; d < days; d += 1) {
     if (onProgress) onProgress("正在读星期" + DAY_NAMES[d] + "（" + (d + 1) + "/" + days + "）…");
-    const dayCanvas = buildDayCanvas(canvas, layout, d);
-    if (!dayCanvas) continue;
-    const dataUrl = dayCanvas.toDataURL("image/jpeg", 0.92);
+    const piece = buildDayCanvas(canvas, layout, d, false);
+    if (!piece) continue;
+    const dataUrl = piece.toDataURL("image/jpeg", 0.95);
     try {
       const got = await askOneDay(dataUrl, d);
       all.push(...got);
     } catch (e) {
-      if (d === 0) throw e;   // 第一列就失败，直接抛给用户
-      // 后面某一列失败不影响其它天
+      if (d === 0) throw e;
     }
   }
 
-  // 去重（同一天、同名、同起始节只留一条）
-  const seen = new Set();
+  // 合并：同一天、同一门课、节次重叠的，合成一条（周次取并集）
   const merged = [];
-  for (const c of all) {
-    const key = c.weekday + "|" + c.name + "|" + c.startPeriod + "|" + c.endPeriod;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push(c);
+  const sorted = [...all].sort((a, b) => a.weekday - b.weekday || a.startPeriod - b.startPeriod);
+  for (const c of sorted) {
+    const hit = merged.find(
+      (m) => m.weekday === c.weekday && m.name === c.name && c.startPeriod <= m.endPeriod && c.endPeriod >= m.startPeriod,
+    );
+    if (!hit) {
+      merged.push({ ...c, weeks: [...c.weeks] });
+      continue;
+    }
+    hit.startPeriod = Math.min(hit.startPeriod, c.startPeriod);
+    hit.endPeriod = Math.max(hit.endPeriod, c.endPeriod);
+    hit.weeks = [...new Set([...(hit.weeks || []), ...(c.weeks || [])])].sort((x, y) => x - y);
+    if (!hit.teacher && c.teacher) hit.teacher = c.teacher;
+    if (!hit.location && c.location) hit.location = c.location;
   }
   merged.sort((a, b) => a.weekday - b.weekday || a.startPeriod - b.startPeriod);
   return { mode: "tiled", courses: merged };
