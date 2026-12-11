@@ -580,8 +580,13 @@ async function askOneDay(dataUrl, dayIndex) {
   for (const c of list) {
     const { name, teacher } = tidyCourse(c);
     if (name.replace(/[^\u4e00-\u9fa5A-Za-z0-9]/g, "").length < 2) continue;
-    const sp = Math.min(11, Math.max(1, Number(c.startPeriod) || 1));
-    const ep = Math.min(11, Math.max(sp, Number(c.endPeriod) || sp));
+    let sp = Math.min(13, Math.max(1, Number(c.startPeriod) || 1));
+    let ep = Math.min(13, Math.max(sp, Number(c.endPeriod) || sp));
+    // 国内课表基本都是一个格子两节连上：模型只读到一节时，按两节补
+    if (ep === sp) {
+      if (sp % 2 === 1 && sp < 13) ep = sp + 1;
+      else if (sp > 1) sp = sp - 1;
+    }
     out.push({
       name,
       teacher: teacher || String(c.teacher || ""),

@@ -841,10 +841,11 @@ function rowsToCourses(rows) {
     const start = Math.max(1, Math.min(13, Number(row.startPeriod) || 1));
     const end = Math.max(start, Math.min(13, Number(row.endPeriod) || start));
     const weeks = parseWeeksText(row.weeksText, SEMESTER.totalWeeks);
-    const weeksArr = weeks === "all"
+    let weeksArr = weeks === "all"
       ? Array.from({ length: SEMESTER.totalWeeks }, (_, i) => i + 1)
       : weeks;
-    if (!weeksArr.length) continue;
+    // 周次没读出来时按整学期处理，先把课导入进来，用户再改，总比整条丢掉好
+    if (!weeksArr.length) weeksArr = Array.from({ length: SEMESTER.totalWeeks }, (_, i) => i + 1);
 
     if (!byName.has(name)) {
       byName.set(name, {
