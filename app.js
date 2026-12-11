@@ -420,6 +420,147 @@ async function rereadForBlock(blockInfo) {
   }
 }
 
+/* ================================================================== 课表总结 */
+
+const gridSel = new Set();
+
+function mgKey(day, period) {
+  return day + "-" + period;
+}
+
+function miniCourseAt(day, period) {
+  for (const c of state.courses) {
+    for (const s of c.sessions || []) {
+      if (s.weekday === day && period >= s.startPeriod && period <= s.endPeriod) return c;
+    }
+  }
+  return null;
+}
+
+function openGridSheet() {
+  gridSel.clear();
+  $("courseForm").hidden = true;
+  $("gridSheet").hidden = false;
+  renderMiniGrid();
+}
+
+function closeGridSheet() {
+  $("gridSheet").hidden = true;
+  $("courseForm").hidden = true;
+}
+
+function renderMiniGrid() {
+  const wrap = $("miniGrid");
+  if (!wrap) return;
+  wrap.innerHTML = "";
+  wrap.appendChild(el("div", "mg-corner", "节次"));
+  for (let d = 1; d <= 7; d += 1) {
+    wrap.appendChild(el("div", "mg-day", WEEKDAY_LABELS[d - 1] || "周" + "一二三四五六日"[d - 1]));
+  }
+  PERIODS.forEach((p, i) => {
+    const period = i + 1;
+    wrap.appendChild(el("div", "mg-period", String(period)));
+    for (let d = 1; d <= 7; d += 1) {
+      const cell = el("div", "mg-cell");
+      const course = miniCourseAt(d, period);
+      if (course) {
+        cell.classList.add("has");
+        cell.textContent = course.name;
+      }
+      if (gridSel.has(mgKey(d, period))) cell.classList.add("sel");
+      cell.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        const k = mgKey(d, period);
+        if (gridSel.has(k)) gridSel.delete(k);
+        else gridSel.add(k);
+        renderMiniGrid();
+      });
+      wrap.appendChild(cell);
+    }
+  });
+  const cnt = $("gridCount");
+  if (cnt) cnt.textContent = gridSel.size ? "已选 " + gridSel.size + " 个格子" : "还没选格子";
+}
+
+function applyCourseSettings() {
+  const name = String($("cfName").value || "").trim();
+  if (!name) {
+    showToast("先填课程名");
+    return;
+  }
+  if (!gridSel.size) {
+    showToast("先在左边的格子里选几格");
+    return;
+  }
+  const total = SEMESTER.totalWeeks;
+  const parsed = parseWeeksText($("cfWeeks").value, total);
+  const weeks = parsed === "all" ? Array.from({ length: total }, (_, i) => i + 1) : parsed;
+  if (!weeks.length) {
+    showToast("周次看不懂，试试 1-16 或 1-5,7-8,11-16");
+    return;
+  }
+  const teacher = String($("cfTeacher").value || "").trim();
+  const room = String($("cfRoom").value || "").trim();
+
+  let course = state.courses.find((c) => c.name === name);
+  if (!course) {
+    course = { id: "u" + Math.random().toString(36).slice(2, 8), name, teacher, location: room, sessions: [] };
+    state.courses.push(course);
+  } else {
+    if (teacher) course.teacher = teacher;
+    if (room) course.location = room;
+  }
+
+  const byDay = new Map();
+  for (const key of gridSel) {
+    const parts = key.split("-");
+    const d = Number(parts[0]);
+    const p = Number(parts[1]);
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(p);
+  }
+
+  let added = 0;
+  for (const [d, ps] of byDay) {
+    ps.sort((x, y) => x - y);
+    const runs = [];
+    let runStart = ps[0];
+    let prev = ps[0];
+    for (let i = 1; i < ps.length; i += 1) {
+      if (ps[i] === prev + 1) {
+        prev = ps[i];
+        continue;
+      }
+      runs.push([runStart, prev]);
+      runStart = ps[i];
+      prev = ps[i];
+    }
+    runs.push([runStart, prev]);
+
+    for (const [s, e] of runs) {
+      course.sessions = (course.sessions || []).filter(
+        (sess) => !(sess.weekday === d && !(e < sess.startPeriod || s > sess.endPeriod)),
+      );
+      course.sessions.push({
+        weekday: d,
+        startPeriod: s,
+        endPeriod: e,
+        weeks: weeks.slice(),
+        location: room || course.location || "",
+      });
+      added += 1;
+    }
+  }
+
+  gridSel.clear();
+  $("courseForm").hidden = true;
+  renderMiniGrid();
+  renderCalendar();
+  writeStore();
+  pushAll();
+  showToast("已把「" + name + "」写到 " + added + " 段课表上");
+}
+
 function renderRereadButton() {
   const btn = $("btnRereadWeeks");
   if (!btn) return;
@@ -749,7 +890,7 @@ function confirmAdd() {
 function startAddForClass(courseBlock) {
   state.pickWeeks = false;
   const rb = $("btnRereadWeeks");
-  if (rb) { rb.textContent = "重读周次"; rb.classList.remove("primary"); }
+  if (rb) { rb.textContent = "重新识别周次"; rb.classList.remove("primary"); }
   const text = "在" + "周" + weekdayShort[courseBlock.weekday - 1] + "第" + courseBlock.startPeriod + "-" + courseBlock.endPeriod + "节" + courseBlock.courseName + "课上";
   setView("tasks");
   $("aiText").value = text;
@@ -1513,6 +1654,27 @@ if (params.get("guest") === "1") {
 }
 setInterval(() => { if (state.view === "calendar") renderNextStrip(); }, 30000);
 
+/* 课表总结 */
+$("btnGridSummary") && $("btnGridSummary").addEventListener("click", openGridSheet);
+$("btnCloseGrid") && $("btnCloseGrid").addEventListener("click", closeGridSheet);
+$("btnClearSel") && $("btnClearSel").addEventListener("click", () => { gridSel.clear(); renderMiniGrid(); });
+$("gridSheet") && $("gridSheet").addEventListener("click", (e) => { if (e.target === $("gridSheet")) closeGridSheet(); });
+$("btnCourseSettings") &&
+  $("btnCourseSettings").addEventListener("click", () => {
+    if (!gridSel.size) {
+      showToast("先在格子里选几格，再点课程设置");
+      return;
+    }
+    const days = new Set();
+    for (const k of gridSel) days.add(k.split("-")[0]);
+    $("cfHead").textContent = "给选中的 " + gridSel.size + " 个格子设置课程（涉及 " + days.size + " 天）";
+    $("cfWeeks").value = "1-" + SEMESTER.totalWeeks;
+    $("courseForm").hidden = false;
+    $("cfName").focus();
+  });
+$("btnCfCancel") && $("btnCfCancel").addEventListener("click", () => { $("courseForm").hidden = true; });
+$("btnCfApply") && $("btnCfApply").addEventListener("click", applyCourseSettings);
+
 /* 重读周次：点一下进入"选课"模式，再点某节课就只重读那一节的周次 */
 $("btnRereadWeeks") &&
   $("btnRereadWeeks").addEventListener("click", () => {
@@ -1521,7 +1683,7 @@ $("btnRereadWeeks") &&
       return;
     }
     state.pickWeeks = !state.pickWeeks;
-    $("btnRereadWeeks").textContent = state.pickWeeks ? "取消重读" : "重读周次";
+    $("btnRereadWeeks").textContent = state.pickWeeks ? "取消重读" : "重新识别周次";
     $("btnRereadWeeks").classList.toggle("primary", state.pickWeeks);
     if (state.pickWeeks) {
       setView("calendar");

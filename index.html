@@ -136,9 +136,10 @@
         <button id="nextWeek" class="icon" aria-label="下一周">›</button>
         <span class="spacer"></span>
         <button id="thisWeek" class="ghost">回到本周</button>
-        <button id="btnShareClass" class="ghost" hidden>共享给同班</button>
         <button id="btnSyllabus" class="ghost">上传课表</button>
-        <button id="btnRereadWeeks" class="ghost" hidden>重读周次</button>
+        <button id="btnGridSummary" class="ghost">课表总结</button>
+        <button id="btnShareClass" class="ghost" hidden>共享给同班</button>
+        <button id="btnRereadWeeks" class="ghost" hidden title="点一下，再点课表里某一节课，只重新识别那一节的周次">重新识别周次</button>
         <span class="stat" id="weekStat"></span>
       </div>
       <div class="next-strip" id="nextStrip"></div>
@@ -185,6 +186,40 @@
       <button class="ghost" id="btnAddRow">手动加一行</button>
       <span class="spacer"></span>
       <button class="primary" id="btnConfirmSyllabus" hidden>导入到我的课表</button>
+    </div>
+  </div>
+</div>
+
+<!-- 课表总结：格子视图 + 课程设置 -->
+<div class="sheet" id="gridSheet" hidden>
+  <div class="sheet-card wide">
+    <div class="sheet-head">
+      <h3>课表总结</h3>
+      <button class="ghost" id="btnCourseSettings">课程设置</button>
+      <button class="icon" id="btnCloseGrid" aria-label="关闭">×</button>
+    </div>
+    <div class="sheet-body">
+      <p class="sheet-status" id="gridHint">点格子可以选中（能多选、能拖），再点右上角「课程设置」给这些格子设课。</p>
+      <div class="mini-grid" id="miniGrid"></div>
+      <div class="course-form" id="courseForm" hidden>
+        <div class="cf-head" id="cfHead">给选中的格子设置课程</div>
+        <div class="cf-fields">
+          <label>课程名<input id="cfName" maxlength="30" placeholder="如 高等数学B" /></label>
+          <label>老师<input id="cfTeacher" maxlength="12" placeholder="可空" /></label>
+          <label>教室<input id="cfRoom" maxlength="24" placeholder="可空" /></label>
+          <label>周次<input id="cfWeeks" maxlength="40" placeholder="如 1-16 或 1-5,7-8,11-16" /></label>
+        </div>
+        <div class="cf-actions">
+          <button class="ghost" id="btnCfCancel">取消</button>
+          <span class="spacer"></span>
+          <button class="primary" id="btnCfApply">应用到选中的格子</button>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-actions">
+      <button class="ghost" id="btnClearSel">清空选择</button>
+      <span class="spacer"></span>
+      <span class="sheet-status" id="gridCount"></span>
     </div>
   </div>
 </div>

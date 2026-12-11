@@ -624,7 +624,8 @@ export async function recognizeTimetableFromUrl(rawUrl, onProgress) {
   const img = await loadImageElement(rawUrl);
 
   // 原分辨率画到画布上（太大的话限到 3600 宽，保证字还清楚）
-  const scale = Math.min(1, 3600 / img.naturalWidth);
+  // 用原分辨率识别（不再缩图）。只在超过 6000px 时兜底缩一下，避免浏览器内存吃不住
+  const scale = Math.min(1, 6000 / img.naturalWidth);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(img.naturalWidth * scale);
   canvas.height = Math.round(img.naturalHeight * scale);
