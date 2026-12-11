@@ -1,5 +1,5 @@
 /* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
-const CACHE = "kejian-shell-v39";
+const CACHE = "kejian-shell-v40";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -91,7 +91,8 @@ self.addEventListener("fetch", (event) => {
     const isCode = /\.(html|js|css|json)$/i.test(url.pathname);
     if (isCode) {
       try {
-        const fresh = await fetch(req);
+        // 脚本也强制绕过 HTTP 缓存，否则 GitHub Pages 的 10 分钟缓存会让人以为"改了没生效"
+        const fresh = await fetch(new Request(req.url, { cache: "reload", credentials: "same-origin" }));
         if (fresh && fresh.ok) {
           save(req, fresh);
           return fresh;
