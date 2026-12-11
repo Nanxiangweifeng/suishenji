@@ -1259,11 +1259,11 @@ function askElectives() {
 function renderShareButton() {
   const btn = $("btnShareClass");
   if (!btn) return;
-  const needClass = !!(state.account && (!state.account.major || !state.account.klass));
+  const needClass = !!(state.account && (!state.account.school || !state.account.major || !state.account.klass));
   const can = !!(classInfo && state.courses.length);
   if (needClass) {
     btn.hidden = false;
-    btn.textContent = "填专业班级";
+    btn.textContent = "补填学校班级";
     btn.dataset.mode = "class";
     return;
   }
@@ -1272,32 +1272,50 @@ function renderShareButton() {
   btn.dataset.mode = "share";
 }
 
-/** 老账号补填专业/班级 */
+/** 老账号补填学校/专业/班级/年级 */
 function askMajorClass() {
   const html = '<p>填上学校、专业和班级，同学校同专业同班的同学上传过课表之后，你就不用手动再传一遍了。</p>'
-    + '<div class="gate-row" style="margin-top:12px">'
+    + '<div style="margin-top:12px">'
+    + '<label style="display:block">学校<input id="fixSchool" maxlength="24" placeholder="如：郑州西亚斯学院" /></label>'
+    + "</div>"
+    + '<div class="gate-row" style="margin-top:10px">'
     + '<label>专业<input id="fixMajor" maxlength="20" placeholder="如：计算机科学与技术" /></label>'
     + '<label>班级<input id="fixClass" maxlength="10" placeholder="如：6班" /></label>'
+    + "</div>"
+    + '<div style="margin-top:10px">'
+    + '<label style="display:block">入学年级<input id="fixYear" maxlength="10" placeholder="如：2026 级（可空）" /></label>'
     + "</div>";
-  showDialog("先补一下专业和班级", html, [
+  showDialog("先补一下学校、专业和班级", html, [
     { label: "以后再说", close: true },
-    { label: "保存", primary: true, close: false, onClick: async () => {
+    {
+      label: "保存",
+      primary: true,
+      close: false,
+      onClick: async () => {
+        const school = ($("fixSchool") && $("fixSchool").value.trim()) || "";
         const major = ($("fixMajor") && $("fixMajor").value.trim()) || "";
         const klass = ($("fixClass") && $("fixClass").value.trim()) || "";
-        if (!major || !klass) { showToast("专业和班级都要填。"); return; }
+        const year = ($("fixYear") && $("fixYear").value.trim()) || "";
+        if (!school || !major || !klass) {
+          showToast("学校、专业、班级都要填。");
+          return;
+        }
         try {
-          await account.setClass(state.account.docId, major, klass);
+          await account.setClass(state.account.docId, { school, major, klass, enrollYear: year });
+          state.account.school = school;
           state.account.major = major;
           state.account.klass = klass;
-          const info = await joinClassroom(state.account.school, major, klass);
+          state.account.enrollYear = year;
+          const info = await joinClassroom(school, major, klass);
           $("dlg").hidden = true;
           renderAll();
-          const tip = welcomeForClass(info, state.account.school, major, klass);
+          const tip = welcomeForClass(info, school, major, klass);
           if (tip) setTimeout(() => showDialog(tip.title, tip.body, tip.actions), 200);
         } catch (e) {
           showToast("保存失败：" + ((e && (e.message || e.msg)) || "网络问题"));
         }
-      } },
+      },
+    },
   ]);
 }
 

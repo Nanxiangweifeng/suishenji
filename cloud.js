@@ -218,10 +218,17 @@ export const account = {
     }
   },
 
-  /** 补填/修改 专业和班级 */
-  async setClass(docId, major, klass) {
+  /** 补填/修改 学校、专业、班级、年级 */
+  async setClass(docId, fields) {
     if (!docId) return;
-    await bridgeCall("setClass", { id: docId, major, klass });
+    const f = fields || {};
+    await bridgeCall("setClass", {
+      id: docId,
+      school: f.school || "",
+      major: f.major || "",
+      klass: f.klass || "",
+      enrollYear: f.enrollYear || "",
+    });
   },
 
   /** 把当前这份数据（任务 + 课表）加密后写回 */
