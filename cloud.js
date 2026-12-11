@@ -518,7 +518,9 @@ async function askOneDay(dataUrl, dayIndex) {
   if (!resp.ok) {
     let msg = raw.slice(0, 200);
     try { msg = JSON.parse(raw).error.message || msg; } catch (e) {}
-    throw new Error(friendlyAiError(msg, resp.status));
+    const err = new Error(friendlyAiError(msg, resp.status) + "（" + resp.status + " " + String(msg).slice(0, 90) + "）");
+    err.cause = raw;
+    throw err;
   }
   const data = JSON.parse(raw);
   const content = (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
