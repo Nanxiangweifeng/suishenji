@@ -1884,18 +1884,63 @@ const installBtn = $("btnInstall");
 window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault();
   installPrompt = event;
-  if (installBtn) installBtn.hidden = false;
+  if (installBtn) {
+    installBtn.hidden = false;
+    installBtn.textContent = "一键安装到桌面";
+  }
 });
+
+/** 不管浏览器支不支持一键安装，点了都要给出"怎么装"的说明 */
+function showInstallHelp() {
+  const url = location.origin + location.pathname;
+  const ua = navigator.userAgent;
+  const android = /Android/i.test(ua);
+  const ios = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+  const body =
+    '<p>装好之后，它会像普通 App 一样出现在<strong>手机主屏幕或电脑桌面</strong>，点图标直接进来，不用再输网址。</p>' +
+    '<div class="install-steps">' +
+    (ios
+      ? '<p><b>你的 iPhone / iPad：</b>用 Safari 打开本页 → 点底部「分享」按钮 → 选「添加到主屏幕」。</p>'
+      : android
+        ? '<p><b>你的安卓手机：</b>点右上角「⋮」菜单 → 选「安装应用」或「添加到主屏幕」。</p>'
+        : '<p><b>你的电脑：</b>点浏览器地址栏右侧的「安装」小图标；或者打开浏览器菜单（⋮）→「安装随身记」/「创建快捷方式」。</p>') +
+    (android || ios
+      ? ""
+      : '<p style="color:#7a8a80">手机上装：用手机相机扫描下面的二维码打开本页，再按上面的方法添加到主屏幕。</p>') +
+    "</div>" +
+    '<div class="install-qr"><img src="./icons/qr.png" alt="扫码在手机上打开" /></div>' +
+    '<p class="install-url">' + url + "</p>";
+  showDialog("把这个应用装到手机上 / 电脑上", body, [
+    { label: "知道了", primary: true, close: true },
+    {
+      label: "复制网址",
+      close: false,
+      onClick: async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast("网址已复制，发给手机或同学都能打开");
+        } catch (e) {
+          showToast("复制失败，手动选中下面的网址复制吧");
+        }
+      },
+    },
+  ]);
+}
 
 if (installBtn) {
   installBtn.addEventListener("click", async () => {
-    if (!installPrompt) return;
+    if (!installPrompt) {
+      showInstallHelp();
+      return;
+    }
     installPrompt.prompt();
     const choice = await installPrompt.userChoice.catch(() => null);
     installPrompt = null;
     installBtn.hidden = true;
     if (choice && choice.outcome === "accepted") {
       showToast("已经添加到桌面，下次点图标直接进来，不用再输网址。");
+    } else {
+      showInstallHelp();
     }
   });
 }
