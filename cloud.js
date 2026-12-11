@@ -12,77 +12,75 @@
  */
 
 /**
- * 存储：GitHub 数据仓库（只有密文，谁拿到也读不懂内容）
- * 每个账号一个 JSON 文件，路径用账号名的哈希，避免中文文件名。
+ * 存储：通过云开发域名下的桥接页读写（bridge.html）
+ * 浏览器能直连的只有云开发自己的域名，所以用一个隐藏 iframe 当中间人。
+ * 页面里没有任何密钥；数据在本地加密后只传密文。
  */
-const GH_OWNER = "Nanxiangweifeng";
-const GH_REPO = "suishenji-data";
-const GH_BRANCH = "main";
-const GH_TOKEN = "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";
+const BRIDGE_ORIGIN = "https://kejian-d1g7ctypj5faae5f2-1554611864.tcloudbaseapp.com";
+const BRIDGE_URL = BRIDGE_ORIGIN + "/bridge.html";
 const ITERATIONS = 120000;
 
-const GH_CONTENTS = "https://api.github.com/repos/" + GH_OWNER + "/" + GH_REPO + "/contents";
+let bridgeFrame = null;
+let bridgeReady = null;
+let bridgeSeq = 0;
+const bridgePending = new Map();
 
-function ghHeaders() {
-  return {
-    authorization: "Bearer " + GH_TOKEN,
-    accept: "application/vnd.github+json",
-    "content-type": "application/json",
-  };
-}
+function ensureBridge() {
+  if (bridgeFrame) return bridgeReady;
+  bridgeFrame = document.createElement("iframe");
+  bridgeFrame.src = BRIDGE_URL;
+  bridgeFrame.title = "数据桥接";
+  bridgeFrame.setAttribute("aria-hidden", "true");
+  bridgeFrame.style.cssText = "position:fixed;width:0;height:0;border:0;opacity:0;pointer-events:none;left:-9999px;top:-9999px";
+  document.body.appendChild(bridgeFrame);
 
-function b64EncodeUnicode(str) {
-  return btoa(unescape(encodeURIComponent(str)));
-}
-
-function b64DecodeUnicode(b64) {
-  return decodeURIComponent(escape(atob(b64)));
-}
-
-/** 读一个 JSON；不存在返回 null */
-async function ghGet(path) {
-  let resp;
-  try {
-    resp = await fetch(GH_CONTENTS + "/" + path + "?ref=" + GH_BRANCH, { headers: ghHeaders(), cache: "no-store" });
-  } catch (e) {
-    throw new Error("连不上存储服务，检查一下网络");
-  }
-  if (resp.status === 404) return null;
-  if (!resp.ok) throw new Error("读取失败（" + resp.status + "），稍后再试");
-  const data = await resp.json();
-  let json = null;
-  try {
-    json = JSON.parse(b64DecodeUnicode((data.content || "").replace(/\s/g, "")));
-  } catch (e) {
-    json = null;
-  }
-  return { json, sha: data.sha };
-}
-
-/** 写/更新一个 JSON，返回新的 sha */
-async function ghPut(path, obj, sha, message) {
-  const body = {
-    message: message || ("更新 " + path),
-    content: b64EncodeUnicode(JSON.stringify(obj, null, 2)),
-    branch: GH_BRANCH,
-  };
-  if (sha) body.sha = sha;
-  const resp = await fetch(GH_CONTENTS + "/" + path, {
-    method: "PUT",
-    headers: ghHeaders(),
-    body: JSON.stringify(body),
+  bridgeReady = new Promise((resolve) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (bridgeFrame.dataset.ready === "1" || Date.now() - started > 8000) {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 100);
+    window.addEventListener("message", (ev) => {
+      if (ev.origin !== BRIDGE_ORIGIN) return;
+      const msg = ev.data || {};
+      if (msg.__suishenji !== 1) return;
+      if (msg.event === "ready") {
+        bridgeFrame.dataset.ready = "1";
+        return;
+      }
+      const pending = bridgePending.get(msg.id);
+      if (!pending) return;
+      bridgePending.delete(msg.id);
+      if (msg.ok) pending.resolve(msg.data || {});
+      else pending.reject(new Error(msg.error || "不知道出了什么问题"));
+    });
   });
-  if (!resp.ok) {
-    const t = await resp.text();
-    let msg = "";
-    try { msg = JSON.parse(t).message || ""; } catch (e) {}
-    throw new Error("保存失败（" + resp.status + (msg ? "：" + msg : "") + "）");
-  }
-  const data = await resp.json();
-  return (data.content && data.content.sha) || "";
+  return bridgeReady;
 }
 
-
+/** 调用桥接页的一个操作 */
+async function bridgeCall(op, payload) {
+  await ensureBridge();
+  const id = "b" + ++bridgeSeq;
+  return new Promise((resolve, reject) => {
+    bridgePending.set(id, { resolve, reject });
+    try {
+      bridgeFrame.contentWindow.postMessage({ __suishenji: 1, id, op, payload: payload || {} }, BRIDGE_ORIGIN);
+    } catch (e) {
+      bridgePending.delete(id);
+      reject(new Error("数据通道没连上，刷新一下页面"));
+      return;
+    }
+    setTimeout(() => {
+      if (bridgePending.has(id)) {
+        bridgePending.delete(id);
+        reject(new Error("服务器没响应，稍后再试"));
+      }
+    }, 20000);
+  });
+}
 
 /* ------------------------------------------------------------ 加密工具 */
 
@@ -136,11 +134,9 @@ async function sha256Hex(text) {
 
 /* ------------------------------------------------------------ 账号 */
 
-const acctPath = async (username) => "accounts/" + (await sha256Hex(String(username || "").trim().toLowerCase())) + ".json";
-
 export const account = {
   available() {
-    return typeof fetch === "function" && typeof crypto !== "undefined" && !!crypto.subtle;
+    return typeof document !== "undefined" && typeof crypto !== "undefined" && !!crypto.subtle;
   },
 
   /** 注册：昵称 / 账号 / 密码（专业、班级可空） */
@@ -148,15 +144,11 @@ export const account = {
     const name = String(username || "").trim();
     if (!name) throw new Error("账号不能为空");
 
-    const path = await acctPath(name);
-    const exist = await ghGet(path);
-    if (exist && exist.json) throw new Error("这个账号已经被注册了，换一个");
-
     const salt = bytesToB64(crypto.getRandomValues(new Uint8Array(16)));
     const key = await deriveKey(password, salt);
     const { iv, ct } = await encryptJson(key, { tasks: [] });
 
-    const rec = {
+    const res = await bridgeCall("register", {
       username: name,
       nick: nick || name,
       major: major || "",
@@ -165,19 +157,16 @@ export const account = {
       iv,
       ct,
       pwd: await sha256Hex(password + ":" + salt),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    await ghPut(path, rec, exist && exist.sha, "注册：" + name);
-    return { username: name, nick: rec.nick, major: rec.major, klass: rec.klass, docId: path, key, salt };
+    });
+
+    return { username: name, nick: nick || name, major: major || "", klass: klass || "", docId: res.id, key, salt };
   },
 
   /** 登录：账号 / 密码 → 解密出任务和课表 */
   async login({ username, password }) {
     const name = String(username || "").trim();
-    const path = await acctPath(name);
-    const got = await ghGet(path);
-    const doc = got && got.json;
+    const res = await bridgeCall("fetchAccount", { username: name });
+    const doc = res.account;
     if (!doc) throw new Error("账号不存在");
 
     const key = await deriveKey(password, doc.salt);
@@ -192,7 +181,7 @@ export const account = {
       nick: doc.nick || doc.username,
       major: doc.major || "",
       klass: doc.klass || "",
-      docId: path,
+      docId: doc.id,
       key,
       salt: doc.salt,
       tasks: payload.tasks || [],
@@ -202,27 +191,16 @@ export const account = {
 
   /** 补填/修改 专业和班级 */
   async setClass(docId, major, klass) {
-    const got = await ghGet(docId);
-    if (!got || !got.json) return;
-    const rec = got.json;
-    rec.major = String(major || "").trim();
-    rec.klass = String(klass || "").trim();
-    rec.updatedAt = Date.now();
-    await ghPut(docId, rec, got.sha, "更新专业班级：" + rec.username);
+    if (!docId) return;
+    await bridgeCall("setClass", { id: docId, major, klass });
   },
 
   /** 把当前这份数据（任务 + 课表）加密后写回 */
   async save(ctx, payload) {
     if (!ctx || !ctx.docId) return;
-    const got = await ghGet(ctx.docId);
-    if (!got || !got.json) throw new Error("账号数据不见了，重新登录试试");
-    const rec = got.json;
     const body = { tasks: payload.tasks || [], courses: payload.courses || [] };
     const { iv, ct } = await encryptJson(ctx.key, body);
-    rec.iv = iv;
-    rec.ct = ct;
-    rec.updatedAt = Date.now();
-    await ghPut(ctx.docId, rec, got.sha, "同步数据");
+    await bridgeCall("save", { id: ctx.docId, iv, ct });
   },
 };
 /* ------------------------------------------------------------ 课表照片识别 */
@@ -286,11 +264,9 @@ function classKey(major, klass) {
   return String(major || "").trim() + "|" + String(klass || "").trim();
 }
 
-const clsPath = async (key) => "classes/" + (await sha256Hex(key)) + ".json";
-
 function shapeClass(c, extra) {
   return {
-    docId: c.__path,
+    docId: c.id,
     count: Number(c.count) || 1,
     isFirst: !!(extra && extra.isFirst),
     courses: Array.isArray(c.courses) ? c.courses : [],
@@ -305,79 +281,33 @@ export const classroom = {
   async find(major, klass) {
     const key = classKey(major, klass);
     if (key === "|") return null;
-    const path = await clsPath(key);
-    const got = await ghGet(path);
-    if (!got || !got.json) return null;
-    const c = { ...got.json, __path: path };
-    return shapeClass(c, { isFirst: false });
+    const res = await bridgeCall("classFind", { key });
+    return res.cls ? shapeClass(res.cls, { isFirst: false }) : null;
   },
 
   /** 加入一个班：返回序号、共享课表和"是不是第一个" */
   async join(major, klass) {
     const key = classKey(major, klass);
     if (key === "|") return null;
-    const path = await clsPath(key);
-    const got = await ghGet(path);
-
-    if (!got || !got.json) {
-      const rec = {
-        key,
-        major: String(major || "").trim(),
-        klass: String(klass || "").trim(),
-        count: 1,
-        courses: [],
-        electives: [],
-        ready: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      await ghPut(path, rec, null, "新建班级：" + key);
-      return shapeClass({ ...rec, __path: path }, { isFirst: true });
-    }
-
-    const rec = got.json;
-    rec.count = (Number(rec.count) || 0) + 1;
-    rec.updatedAt = Date.now();
-    await ghPut(path, rec, got.sha, "加入班级：" + key);
-    return shapeClass({ ...rec, __path: path }, { isFirst: false });
+    const res = await bridgeCall("classJoin", { key, major, klass });
+    return shapeClass(res.cls, { isFirst: !!res.cls.isFirst });
   },
 
   /** 还没有班级记录时先建一个（老账号补共享用） */
   async ensureDoc(major, klass) {
     const key = classKey(major, klass);
     if (key === "|") return null;
-    const path = await clsPath(key);
-    const got = await ghGet(path);
-    if (got && got.json) return { docId: path, count: Number(got.json.count) || 1 };
-    const rec = {
-      key,
-      major: String(major || "").trim(),
-      klass: String(klass || "").trim(),
-      count: 1,
-      courses: [],
-      electives: [],
-      ready: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
-    await ghPut(path, rec, null, "新建班级：" + key);
-    return { docId: path, count: 1 };
+    const res = await bridgeCall("classEnsure", { key, major, klass });
+    return { docId: res.cls.id, count: res.cls.count };
   },
 
   /** 本班课表：先存全量，再把标为选修的从共享里剔掉 */
   async publish(docId, courses, electives) {
     if (!docId) return null;
-    const got = await ghGet(docId);
-    if (!got || !got.json) return null;
     const list = Array.isArray(courses) ? courses : [];
     const drop = Array.isArray(electives) ? electives : [];
     const shared = list.filter((c) => !drop.includes(c.name));
-    const rec = got.json;
-    rec.courses = shared;
-    rec.electives = drop;
-    rec.ready = shared.length > 0;
-    rec.updatedAt = Date.now();
-    await ghPut(docId, rec, got.sha, "发布班级课表");
+    await bridgeCall("classPublish", { id: docId, courses: shared, electives: drop });
     return docId;
   },
 };
