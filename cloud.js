@@ -384,12 +384,18 @@ async function aiPost(messages, opts) {
       body: JSON.stringify(payload),
     });
   }
-  if (!AI_PROXY_URL) throw new Error("代理地址没配置");
-  return fetch(AI_PROXY_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  if (!AI_PROXY_URL) throw new Error("还没配置识别服务，去「设置」里填入你自己的 AI Key 就能用");
+  let resp;
+  try {
+    resp = await fetch(AI_PROXY_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch (e) {
+    throw new Error("识别服务连不上，去「设置」里填入你自己的 AI Key 就能用");
+  }
+  return resp;
 }
 
 /** 把服务商的原始报错翻译成人话，不暴露是谁在识别 */

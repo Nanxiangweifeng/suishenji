@@ -1005,6 +1005,7 @@ function renderSyllabusTerm() {
 function openSyllabusSheet() {
   syllabusRows = [];
   renderSyllabusTerm();
+  renderAiKeyState();
   $("syllabusSheet").hidden = false;
   document.body.classList.add("sheet-open");
   $("syllabusPreview").hidden = true;
@@ -1968,6 +1969,50 @@ function syncOnline() {
 window.addEventListener("online", () => { syncOnline(); showToast("已恢复联网。"); });
 window.addEventListener("offline", syncOnline);
 syncOnline();
+
+/* ---------------------------------------------------------------- AI Key 设置 */
+
+function renderAiKeyState() {
+  const box = $("aiKeyState");
+  if (!box) return;
+  const saved = (() => {
+    try { return localStorage.getItem("aiKeyOverride") || ""; } catch (e) { return ""; }
+  })();
+  box.textContent = saved ? "识别服务：使用我的 Key（" + saved.slice(0, 6) + "…）" : "识别服务：默认";
+}
+
+function askAiKey() {
+  const saved = (() => {
+    try { return localStorage.getItem("aiKeyOverride") || ""; } catch (e) { return ""; }
+  })();
+  showDialog(
+    "设置识别用的 AI Key",
+    '<p>课表识别要用一个 AI 服务。默认走我们的代理；如果代理连不上，你可以填自己的 Key（只存在你这台设备上，不会上传）。</p>'
+      + '<p style="color:#7a8a80;font-size:12.5px">KEY 在 DeepSeek 开放平台 → API keys 里创建，形如 sk-…</p>'
+      + '<input id="aiKeyInput" class="ai-key-input" placeholder="sk-..." value="' + (saved ? saved : "") + '" />',
+    [
+      { label: "清空", close: false, onClick: () => {
+          try { localStorage.removeItem("aiKeyOverride"); } catch (e) {}
+          renderAiKeyState();
+          $("dlg").hidden = true;
+          showToast("已改回默认识别服务");
+        } },
+      { label: "保存", primary: true, close: false, onClick: () => {
+          const v = ($("aiKeyInput") && $("aiKeyInput").value.trim()) || "";
+          if (v && !/^sk-[A-Za-z0-9]{16,}$/.test(v)) { showToast("Key 长得不太对，应该以 sk- 开头"); return; }
+          try {
+            if (v) localStorage.setItem("aiKeyOverride", v);
+            else localStorage.removeItem("aiKeyOverride");
+          } catch (e) {}
+          renderAiKeyState();
+          $("dlg").hidden = true;
+          showToast(v ? "已保存，识别会优先用你自己的 Key" : "已改回默认识别服务");
+        } },
+    ],
+  );
+}
+
+$("btnAiKey") && $("btnAiKey").addEventListener("click", askAiKey);
 
 /* ---------------------------------------------------------------- 课表上传入口 */
 

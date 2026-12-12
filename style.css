@@ -538,3 +538,7 @@ body.sheet-open { overflow: hidden; }
 .install-qr { text-align: center; margin: 12px 0 6px; }
 .install-qr img { width: 190px; height: 190px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 6px; }
 .install-url { text-align: center; font-size: 12px; color: var(--muted); word-break: break-all; margin: 0; }
+
+.ai-key-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+.ghost.small { font-size: 12px; padding: 4px 10px; }
+.ai-key-input { width: 100%; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
