@@ -327,8 +327,15 @@
       }
     }
 
-    // 浏览器不让自动播放有声媒体：第一次点击/按键时开始
+    // 登录页不放歌：只有进了主界面才播
+    function gateOpen() {
+      var g = document.getElementById("gate");
+      return !!(g && !g.hidden);
+    }
+
+    // 浏览器不让自动播放有声媒体：进主界面后，用户任意一次点击/按键就开始
     function startOnce() {
+      if (gateOpen()) return;
       start();
       window.removeEventListener("pointerdown", startOnce, true);
       window.removeEventListener("keydown", startOnce, true);
@@ -337,6 +344,26 @@
     window.addEventListener("pointerdown", startOnce, true);
     window.addEventListener("keydown", startOnce, true);
     window.addEventListener("touchstart", startOnce, true);
+
+    // 登录成功、大门一关，立刻淡入播放
+    var gateEl = document.getElementById("gate");
+    if (gateEl) {
+      var checkGate = function () {
+        if (!gateOpen() && !started && !muted) {
+          started = true;
+          audio.volume = 0;
+          var p2 = audio.play();
+          if (p2 && p2.then) {
+            p2.then(function () { fadeTo(targetVolume, 2500); }).catch(function () { started = false; });
+          } else { fadeTo(targetVolume, 2500); }
+        }
+      };
+      if (window.MutationObserver) {
+        new MutationObserver(checkGate).observe(gateEl, { attributes: true, attributeFilter: ["hidden"] });
+      }
+      document.body.addEventListener("click", checkGate, true);
+      checkGate();
+    }
 
     btn.addEventListener("click", function (ev) {
       ev.stopPropagation();
