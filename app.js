@@ -1,7 +1,7 @@
 import {
   WEEKDAY_LABELS, addDays, atTime, classesInWeek, describeWeeks, findConflicts, formatDate,
   formatDuration, formatRelative, minutesOfDay, minutesToTime, nextClass, periodRange, startOfDay,
-  weekClassReminders, weekOfDate, weekStartDate, weekdayOf,
+  weekClassReminders, weekOfDate, weekStartDate, weekdayOf, freeSlots, recommendSlot,
 } from "./lib/week.js";
 import { COURSES as SAMPLE_COURSES, PERIODS, SEMESTER } from "./lib/my-courses.js";
 import {
@@ -871,7 +871,30 @@ function renderResult() {
       keep.addEventListener("click", () => { warn.remove(); });
       warn.appendChild(move);
       warn.appendChild(keep);
+
+      // 空档推荐：这一天里最近的一段空着的时间
+      const baseDate = new Date(whenValue || pending.when);
+      const slot = recommendSlot(baseDate, TASK_MINUTES, {
+        courses: state.courses,
+        semester: state.semester,
+        periods: PERIODS,
+        notBefore: baseDate,
+        minMinutes: TASK_MINUTES,
+      });
+      if (slot) {
+        const free = el("button", null, "推荐 " + slot.startTime + "–" + slot.endTime);
+        free.type = "button";
+        free.title = "这段时间你没有课";
+        free.addEventListener("click", () => {
+          pending.when = slot.start;
+          renderResult();
+        });
+        warn.appendChild(free);
+      }
       box.appendChild(warn);
+      if (slot) {
+        box.appendChild(el("div", "hint-line", "这段时间你没有课，点上面的「推荐」直接用它。"));
+      }
     }
   }
 
@@ -2176,6 +2199,34 @@ async function notifyDueSoon() {
   return fired;
 }
 
+/** 课前 20 分钟：这节课马上要开始了 */
+async function notifyClassSoon() {
+  const now = new Date();
+  const week = weekOfDate(now, state.semester);
+  const list = weekClassReminders(state.courses, week, state.semester, PERIODS, 20);
+  let fired = 0;
+  for (const item of list) {
+    const passed = now.getTime() - item.remindAt.getTime();
+    // 只提醒"刚到点"的那一次（循环每分钟跑一遍，允许 5 分钟容差）
+    if (passed < 0 || passed > 5 * 60000) continue;
+    const key = "class:" + item.key;
+    if (alreadyNotified(key)) continue;
+    // 已经开始上的课就不再提醒了
+    const startAt = new Date(item.date + "T00:00:00");
+    const hh = Number(item.startTime.slice(0, 2));
+    const mm = Number(item.startTime.slice(3, 5));
+    startAt.setHours(hh, mm, 0, 0);
+    if (startAt.getTime() <= now.getTime()) continue;
+    const ok = await showNotification(
+      "20 分钟后上课：" + item.courseName,
+      item.startTime + "–" + item.endTime + (item.location ? " · " + item.location : ""),
+      key,
+    );
+    if (ok) { markNotified(key); fired += 1; }
+  }
+  return fired;
+}
+
 /** 每分钟来看一眼；页面开着就会准点弹，错过的话下次打开补发 */
 function startReminderLoop() {
   const tick = async () => {
@@ -2183,6 +2234,7 @@ function startReminderLoop() {
     const now = new Date();
     if (now.getHours() === 22 && now.getMinutes() < 5) await notifyTomorrow(false);
     await notifyDueSoon();
+    await notifyClassSoon();
   };
   tick();
   setInterval(tick, 60 * 1000);
