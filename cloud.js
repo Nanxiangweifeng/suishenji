@@ -350,15 +350,46 @@ export const classroom = {
 /* ------------------------------------------------------------ 内置 AI 识别 */
 
 /**
- * 内置 Key：用户看不到、也不用填。
- * 前端代码公开，所以这个 Key 理论上能被翻出来——这里只放一个"限额小号"的 Key，
- * 泄露损失有上限；要换直接在下面改一行重新上传即可。
+ * 页面上不存任何 API Key。
+ * 默认走云函数代理（密钥只放在服务端环境变量里）；用户自己想用自己的 key，
+ * 可以在 localStorage.aiKeyOverride 里填一个，那样会直连官方接口。
  */
-const BUILTIN_KEY = "sk-94da486238124371a3940c630b0e1a4b";
+const AI_PROXY_URL = (typeof window !== "undefined" && window.AI_PROXY_URL) || "";
+
+function overrideKey() {
+  try {
+    return (typeof localStorage !== "undefined" && localStorage.getItem("aiKeyOverride")) || "";
+  } catch (e) {
+    return "";
+  }
+}
 
 export function aiKey() {
-  const saved = (typeof localStorage !== "undefined" && localStorage.getItem("aiKeyOverride")) || "";
-  return saved || BUILTIN_KEY;
+  return overrideKey();
+}
+
+/** 统一的 AI 请求入口：有自带 key 就直连，否则走云函数 */
+async function aiPost(messages, opts) {
+  const o = opts || {};
+  const key = o.key || overrideKey();
+  const payload = {
+    model: o.model || "deepseek-flash",
+    thinking: { type: "disabled" },
+    messages,
+  };
+  if (key) {
+    return fetch("https://api.deepseek.com/chat/completions", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer " + key },
+      body: JSON.stringify(payload),
+    });
+  }
+  if (!AI_PROXY_URL) throw new Error("代理地址没配置");
+  return fetch(AI_PROXY_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
 }
 
 /** 把服务商的原始报错翻译成人话，不暴露是谁在识别 */
@@ -376,28 +407,19 @@ function friendlyAiError(e, status) {
  * Key 由内置常量提供，用户无需填写；也可用 localStorage.aiKeyOverride 临时覆盖。
  */
 export async function recognizeWithKey(imageDataUrl, apiKey) {
-  const key = apiKey || aiKey();
-  const resp = await fetch("https://api.deepseek.com/chat/completions", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: "Bearer " + key,
-    },
-    body: JSON.stringify({
-      model: "deepseek-flash",
-      thinking: { type: "disabled" },
-      messages: [
-        { role: "system", content: SYLLABUS_PROMPT },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "把这张课表读成 JSON。" },
-            { type: "image_url", image_url: { url: imageDataUrl } },
-          ],
-        },
-      ],
-    }),
-  });
+  const resp = await aiPost(
+    [
+      { role: "system", content: SYLLABUS_PROMPT },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "把这张课表读成 JSON。" },
+          { type: "image_url", image_url: { url: imageDataUrl } },
+        ],
+      },
+    ],
+    { key: apiKey },
+  );
 
   const raw = await resp.text();
   if (!resp.ok) {
@@ -581,26 +603,17 @@ const DAY_PROMPT = [
 ].join("\n");
 
 async function askOneDay(dataUrl, dayIndex) {
-  const key = aiKey();
   const prompt = DAY_PROMPT.replace("{DAY}", DAY_NAMES[dayIndex]);
-  const resp = await fetch("https://api.deepseek.com/chat/completions", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + key },
-    body: JSON.stringify({
-      model: "deepseek-flash",
-      thinking: { type: "disabled" },
-      messages: [
-        { role: "system", content: prompt },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "只输出 JSON。" },
-            { type: "image_url", image_url: { url: dataUrl } },
-          ],
-        },
+  const resp = await aiPost([
+    { role: "system", content: prompt },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "只输出 JSON。" },
+        { type: "image_url", image_url: { url: dataUrl } },
       ],
-    }),
-  });
+    },
+  ]);
   const raw = await resp.text();
   if (!resp.ok) {
     let msg = raw.slice(0, 200);
@@ -880,24 +893,16 @@ export async function rereadWeeks(session) {
   if (!cellCanvas) throw new Error("定位不到这一格");
   const cellUrl = cellCanvas.toDataURL("image/jpeg", 0.95);
 
-  const resp = await fetch("https://api.deepseek.com/chat/completions", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: "Bearer " + aiKey() },
-    body: JSON.stringify({
-      model: "deepseek-flash",
-      thinking: { type: "disabled" },
-      messages: [
-        { role: "system", content: WEEKS_PROMPT },
-        {
-          role: "user",
-          content: [
-            { type: "text", text: "只输出 JSON。" },
-            { type: "image_url", image_url: { url: cellUrl } },
-          ],
-        },
+  const resp = await aiPost([
+    { role: "system", content: WEEKS_PROMPT },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "只输出 JSON。" },
+        { type: "image_url", image_url: { url: cellUrl } },
       ],
-    }),
-  });
+    },
+  ]);
   const raw = await resp.text();
   if (!resp.ok) {
     let msg = raw.slice(0, 200);
