@@ -248,6 +248,9 @@
   </div>
 </div>
 
+<button class="bgm-btn" id="bgmBtn" type="button" aria-label="背景音乐" title="点一下静音">🎵</button>
+<audio id="bgm" src="https://kejian-d1g7ctypj5faae5f2-1554611864.tcloudbaseapp.com/media/bgm.mp3" loop preload="none"></audio>
+
 <div class="toast" id="toast" hidden>
   <span id="toastText"></span>
   <button id="toastAction" hidden></button>
@@ -272,5 +275,92 @@
   })();
 </script>
 <script type="module" src="./app.js"></script>
+<script>
+  (function () {
+    var audio = document.getElementById("bgm");
+    var btn = document.getElementById("bgmBtn");
+    if (!audio || !btn) return;
+
+    var muted = false;
+    try { muted = localStorage.getItem("bgmMuted") === "1"; } catch (e) {}
+    var targetVolume = 0.55;
+    var fadeTimer = null;
+    var started = false;
+
+    function setIcon() {
+      btn.textContent = muted ? "🔇" : "🎵";
+      btn.title = muted ? "点一下播放背景音乐" : "点一下静音";
+      btn.classList.toggle("off", muted);
+    }
+
+    /** 把音量从当前值渐变到 to，持续 ms 毫秒 */
+    function fadeTo(to, ms, done) {
+      if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
+      var from = audio.volume;
+      var step = 40;
+      var steps = Math.max(1, Math.round(ms / step));
+      var i = 0;
+      fadeTimer = setInterval(function () {
+        i += 1;
+        var v = from + (to - from) * (i / steps);
+        audio.volume = Math.max(0, Math.min(1, v));
+        if (i >= steps) {
+          clearInterval(fadeTimer);
+          fadeTimer = null;
+          audio.volume = Math.max(0, Math.min(1, to));
+          if (done) done();
+        }
+      }, step);
+    }
+
+    function start() {
+      if (started || muted) return;
+      started = true;
+      audio.volume = 0;
+      var p = audio.play();
+      if (p && p.catch) {
+        p.then(function () { fadeTo(targetVolume, 2500); }).catch(function () {
+          started = false; // 被浏览器拦了，等下一次用户操作
+        });
+      } else {
+        fadeTo(targetVolume, 2500);
+      }
+    }
+
+    // 浏览器不让自动播放有声媒体：第一次点击/按键时开始
+    function startOnce() {
+      start();
+      window.removeEventListener("pointerdown", startOnce, true);
+      window.removeEventListener("keydown", startOnce, true);
+      window.removeEventListener("touchstart", startOnce, true);
+    }
+    window.addEventListener("pointerdown", startOnce, true);
+    window.addEventListener("keydown", startOnce, true);
+    window.addEventListener("touchstart", startOnce, true);
+
+    btn.addEventListener("click", function (ev) {
+      ev.stopPropagation();
+      muted = !muted;
+      try { localStorage.setItem("bgmMuted", muted ? "1" : "0"); } catch (e) {}
+      setIcon();
+      if (muted) {
+        fadeTo(0, 1200, function () { audio.pause(); });
+      } else {
+        audio.play().then(function () { fadeTo(targetVolume, 2200); }).catch(function () {});
+      }
+    });
+
+    // 切到别的标签页时渐弱，回来再渐强
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        if (!audio.paused) fadeTo(0, 900, function () { audio.pause(); });
+      } else if (!muted && started) {
+        audio.play().then(function () { fadeTo(targetVolume, 1500); }).catch(function () {});
+      }
+    });
+
+    setIcon();
+  })();
+</script>
 </body>
 </html>

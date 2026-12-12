@@ -1,5 +1,5 @@
 /* 随身记 Service Worker —— 离线外壳 + 静态资源缓存 */
-const CACHE = "kejian-shell-v44";
+const CACHE = "kejian-shell-v45";
 const PRECACHE = [
   "./",
   "./index.html",
@@ -83,6 +83,9 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(handleNavigate(req));
     return;
   }
+
+  // 音频/歌词交给浏览器自己处理（支持 Range 拖动，也不占缓存）
+  if (/\.(mp3|m4a|ogg|wav|lrc)$/i.test(url.pathname)) return;
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);

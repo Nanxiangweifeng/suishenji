@@ -542,3 +542,25 @@ body.sheet-open { overflow: hidden; }
 .ai-key-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 .ghost.small { font-size: 12px; padding: 4px 10px; }
 .ai-key-input { width: 100%; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 13px; }
+
+/* 右下角背景音乐按钮 */
+.bgm-btn {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60;
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid var(--line); background: rgba(255, 255, 255, .92);
+  font-size: 20px; line-height: 1; cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .12);
+  display: flex; align-items: center; justify-content: center;
+  transition: transform .15s ease, background .2s ease;
+}
+.bgm-btn:hover { transform: scale(1.06); background: #fff; }
+.bgm-btn.off { opacity: .75; }
+.bgm-btn::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  border: 1px solid rgba(33, 79, 60, .18); animation: bgmPulse 3s ease-in-out infinite;
+}
+.bgm-btn.off::after { animation: none; opacity: 0; }
+@keyframes bgmPulse {
+  0%, 100% { transform: scale(1); opacity: .5; }
+  50% { transform: scale(1.12); opacity: 0; }
+}
