@@ -14,6 +14,8 @@ import {
   rememberSyllabusImage,
   hasSyllabusImage,
   rereadWeeks,
+  ocrTimetable,
+  parseSyllabusText,
 } from "./cloud.js";
 
 /* ================================================================== 状态 */
@@ -1143,6 +1145,40 @@ async function handleSyllabusFile(file) {
     status.textContent = "正在识别这张课表：先找表格线，再一天一天读…";
 
     let rawRows = [];
+    const useAi = !!aiKey();
+
+    if (!useAi) {
+      // 没有 AI Key：用本机文字识别（普通 OCR），不花钱
+      status.textContent = "没有设置 AI Key，改用普通文字识别（结果可能不够准，识别完请核对）…";
+      const ocrUrl = await fileToDataUrl(file, 2200);
+      const text = await ocrTimetable(ocrUrl, (stage, pct) => {
+        const p = Math.round((pct || 0) * 100);
+        status.textContent = "正在做文字识别…" + (p < 100 ? p + "%" : "整理中…");
+      });
+      const parsed = parseSyllabusText(text, SEMESTER.totalWeeks);
+      rawRows = (parsed || []).map((r) => ({
+        name: String(r.name || "").trim(),
+        teacher: "",
+        location: r.location || "",
+        weekday: Number(r.weekday) >= 1 && Number(r.weekday) <= 7 ? Number(r.weekday) : 1,
+        startPeriod: Number(r.startPeriod) || 1,
+        endPeriod: Number(r.endPeriod) || Number(r.startPeriod) || 1,
+        weeksText: Array.isArray(r.weeks) && r.weeks.length ? weeksToText(r.weeks) : "1-" + SEMESTER.totalWeeks,
+      }));
+      if (!rawRows.length) {
+        status.className = "sheet-status warn";
+        status.textContent = "普通文字识别没读出课程。想要更准，可以点上方的「设置我的 AI Key」用 AI 识别；也可以手动加一行。";
+        syllabusRows = [{ name: "", weekday: 1, startPeriod: 1, endPeriod: 2, weeksText: "1-" + SEMESTER.totalWeeks, location: "" }];
+        renderSyllabusRows();
+        return;
+      }
+      syllabusRows = rawRows;
+      status.className = "sheet-status warn";
+      status.textContent = "普通文字识别读出 " + rawRows.length + " 条（没有 AI 那么准，周几/节次请重点核对）。改好点导入。";
+      renderSyllabusRows();
+      return;
+    }
+
     try {
       const result = await recognizeTimetableImage(file, (msg) => {
         status.textContent = msg;
@@ -1978,7 +2014,7 @@ function renderAiKeyState() {
   const saved = (() => {
     try { return localStorage.getItem("aiKeyOverride") || ""; } catch (e) { return ""; }
   })();
-  box.textContent = saved ? "识别服务：使用我的 Key（" + saved.slice(0, 6) + "…）" : "识别服务：默认";
+  box.textContent = saved ? "识别：AI（用我的 Key " + saved.slice(0, 6) + "…）" : "识别：普通文字识别（未填 Key）";
 }
 
 function askAiKey() {
