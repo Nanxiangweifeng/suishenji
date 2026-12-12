@@ -556,7 +556,7 @@ body.sheet-open { overflow: hidden; }
 .bgm-btn:hover { transform: scale(1.06); background: #fff; }
 .bgm-btn.off { opacity: .75; }
 .bgm-btn::after {
-  content: ""; position: absolute; inset: -6px; border-radius: 50%;
+  content: ""; position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
   border: 1px solid rgba(33, 79, 60, .18); animation: bgmPulse 3s ease-in-out infinite;
 }
 .bgm-btn.off::after { animation: none; opacity: 0; }
