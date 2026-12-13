@@ -268,11 +268,6 @@ body.gate-open { overflow: hidden; }
 .guest-btn:hover span { transform: translateX(3px); }
 .gate-note { margin: 14px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .gate-foot { position: static; margin: 0; font-size: 11.5px; color: var(--muted); flex: none; }
-.gate-install {
-  margin: 10px 0 0; font-size: 11px; line-height: 1.6; color: #9aa79f;
-  border-top: 1px dashed var(--line); padding-top: 10px;
-}
-
 /* ---------- 体验模式横幅 ---------- */
 .guest-bar {
   display: flex; align-items: center; gap: 10px; margin-bottom: 14px;
@@ -322,15 +317,16 @@ button.primary:hover { background: #1a4131; }
   .next-strip { font-size: 12px; }
 }
 
+/* ---------- 顶部按钮（提醒等） ---------- */
+.notify-btn {
+  border: 1px solid #d9e4ce; background: #f6f9f0; color: var(--brand);
+  border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12.5px;
+  cursor: pointer; white-space: nowrap;
+}
+.notify-btn:hover { background: #eaf1dd; }
+
 /* ---------- PWA ---------- */
 .topbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.install-btn {
-  border: 1px solid #b9cbae; background: #f2f6ea; color: var(--brand); border-radius: 20px;
-  padding: 7px 14px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
-}
-.install-btn:hover { background: #e9f0dd; }
-.ios-tip { font-size: 12px; color: var(--muted); }
-.ios-tip b { color: var(--brand); }
 .offline-bar {
   background: #fdf1d6; border: 1px solid #e8cf9a; color: #7a5a12; border-radius: 12px;
   padding: 8px 14px; font-size: 12.5px; margin-bottom: 12px;
@@ -531,13 +527,6 @@ body.sheet-open { overflow: hidden; }
 }
 /* 左侧节次列只要一行字 */
 .cell-time span { font-size: 10px; }
-
-/* 安装说明弹窗 */
-.install-steps { margin: 10px 0; line-height: 1.9; font-size: 13.5px; }
-.install-steps p { margin: 0 0 6px; }
-.install-qr { text-align: center; margin: 12px 0 6px; }
-.install-qr img { width: 190px; height: 190px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 6px; }
-.install-url { text-align: center; font-size: 12px; color: var(--muted); word-break: break-all; margin: 0; }
 
 .ai-key-row { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 12px; color: var(--muted); }
 .ghost.small { font-size: 12px; padding: 4px 10px; }

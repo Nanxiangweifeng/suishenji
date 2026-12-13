@@ -4,10 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>随身记 · 任务清单 + 课表</title>
-<link rel="manifest" href="./manifest.json" />
 <meta name="theme-color" content="#214F3C" />
 <meta name="description" content="随身记：说一句就记下的校园任务清单，接上课表后还能提前提醒你上课、提醒你交作业。" />
-<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -52,7 +50,6 @@
     <div class="gate-divider"><span>或者</span></div>
     <button class="guest-btn" id="btnGuest">不登录，先体验一下 <span aria-hidden="true">→</span></button>
     <p class="gate-note">体验模式里可以翻课表、试冲突检测、看空档推荐，但不会保存数据。</p>
-    <p class="gate-install">想当成 App 用：iPhone 点「分享 → 添加到主屏幕」；安卓 / 电脑点浏览器菜单里的「安装应用」。</p>
   </div>
   <p class="gate-foot">随身记 · 校园事务清单 · 可运行原型</p>
 </div>
@@ -76,10 +73,8 @@
       </div>
     </div>
     <div class="topbar-right">
-      <button class="install-btn" id="btnNotify" hidden>开启到点提醒</button>
+      <button class="notify-btn" id="btnNotify" hidden>开启到点提醒</button>
       <span class="user-chip" id="userChip" hidden><b id="userName"></b><button id="btnLogout">退出</button></span>
-      <button class="install-btn" id="btnInstall">安装到桌面</button>
-      <span class="ios-tip" id="iosTip" hidden>点底部 <b>分享</b> → 添加到主屏幕</span>
       <label class="setup">第 1 周周一 <input type="date" id="firstWeek" /></label>
     </div>
   </header>
