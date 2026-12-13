@@ -39,7 +39,16 @@ const state = {
   courses: SAMPLE_COURSES,
   semester: {
     name: SEMESTER.name,
-    firstWeekMonday: saved.firstWeekMonday || SEMESTER.firstWeekMonday,
+    // 存下来的开学时间必须是周一（输入框写的就是「第 1 周周一」），否则用默认值
+    firstWeekMonday: (() => {
+      try {
+        return saved.firstWeekMonday && weekdayOf(saved.firstWeekMonday) === 1
+          ? saved.firstWeekMonday
+          : SEMESTER.firstWeekMonday;
+      } catch {
+        return SEMESTER.firstWeekMonday;
+      }
+    })(),
     totalWeeks: SEMESTER.totalWeeks,
   },
   week: 1,
