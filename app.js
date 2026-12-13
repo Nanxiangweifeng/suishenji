@@ -2,6 +2,7 @@ import {
   WEEKDAY_LABELS, addDays, atTime, classesInWeek, describeWeeks, findConflicts, formatDate,
   formatDuration, formatRelative, minutesOfDay, minutesToTime, nextClass, periodRange, startOfDay,
   weekClassReminders, weekOfDate, weekStartDate, weekdayOf, freeSlots, recommendSlot,
+  sessionIsActive, isWeekInSemester,
 } from "./lib/week.js";
 import { COURSES as SAMPLE_COURSES, PERIODS, SEMESTER } from "./lib/my-courses.js";
 import {
@@ -123,11 +124,22 @@ function parseUtterance(input, now) {
   const raw = text;
   const eat = (s) => { if (s) text = text.split(s).join(" "); };
 
-  /* 1）相对日：今天 / 明天 / 后天 */
+  /* 1）相对日：今天 / 明天 / 后天；「明晚 / 今晚 / 明早」这类合成词连时段一起吃掉 */
   let date = null;
+  let dayOffset = null;
+  let pmHint = false;
+  let amHint = false;
+  const combo = /(明晚|今晚|明早)/.exec(text);
+  if (combo) {
+    dayOffset = combo[1] === "今晚" ? 0 : 1;
+    pmHint = combo[1] !== "明早";
+    amHint = combo[1] === "明早";
+    eat(combo[0]);
+  }
   const relDay = /(大后天|后天|明天|明儿|今天|今儿)/.exec(text);
   const REL = { 今天: 0, 今儿: 0, 明天: 1, 明儿: 1, 后天: 2, 大后天: 3 };
-  if (relDay) { date = addDays(now, REL[relDay[1]]); eat(relDay[0]); }
+  if (relDay) { dayOffset = REL[relDay[1]]; eat(relDay[0]); }
+  if (dayOffset != null) date = addDays(now, dayOffset);
 
   /* 2）星期：周三 / 星期三 / 下周一 */
   let weekday = null;
@@ -165,9 +177,9 @@ function parseUtterance(input, now) {
   }
   if (hour != null) {
     const before = text.slice(0, text.indexOf(clockRaw));
-    if (/(下午|晚上|傍晚|今夜|晚)/.test(before) && hour < 12) hour += 12;
+    if ((pmHint || /(下午|晚上|傍晚|今夜|晚)/.test(before)) && hour < 12) hour += 12;
     else if (/中午/.test(before) && hour < 12) hour += 12;
-    else if (/(上午|早上|早晨|凌晨)/.test(before) && hour === 12) hour = 0;
+    else if ((amHint || /(上午|早上|早晨|凌晨)/.test(before)) && hour === 12) hour = 0;
     eat(clockRaw);
   }
   ["上午", "下午", "晚上", "傍晚", "中午", "早上", "早晨", "凌晨"].forEach(eat);
@@ -204,6 +216,7 @@ function parseUtterance(input, now) {
 
   /* 8）解析绑定：星期 + 节次，或者直接说课程名 */
   let classRef = null;
+  let boundSession = null;
   if (course || (weekday && startPeriod)) {
     const found = (() => {
       if (course) {
@@ -226,6 +239,7 @@ function parseUtterance(input, now) {
 
     if (found && found.session) {
       const s = found.session;
+      boundSession = s;
       const { start, end } = periodRange(PERIODS, s.startPeriod, s.endPeriod);
       classRef = {
         courseId: found.course.id,
@@ -254,6 +268,22 @@ function parseUtterance(input, now) {
   let when;
   if (classRef) when = atTime(date, classRef.startTime);
   else when = atTime(date, minutesToTime(hour != null ? hour * 60 + (minute || 0) : 20 * 60));
+
+  /* 说「周三」这种相对星期时：算出来的时刻已经过去，就顺延到下一次；
+     绑在课程上的，还要求那一周确实有这门课（单双周、只上几周的课都算得对） */
+  if (weekday || dayOffset != null || classRef) {
+    for (let guard = 0; guard < 24; guard += 1) {
+      const fresh = when.getTime() > now.getTime();
+      const sessionOk = !classRef || !boundSession
+        || (isWeekInSemester(weekOfDate(when, state.semester), state.semester)
+          && sessionIsActive(boundSession, weekOfDate(when, state.semester)));
+      if (fresh && sessionOk) break;
+      const next = new Date(when);
+      next.setDate(next.getDate() + 7);
+      when = next;
+    }
+    date = startOfDay(when);
+  }
 
   const missing = [];
   if (hour == null && !classRef) missing.push("几点");
